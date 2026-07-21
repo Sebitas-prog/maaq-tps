@@ -1,3 +1,4 @@
+from typing import Literal
 from pydantic import BaseModel, Field
 
 
@@ -29,3 +30,11 @@ class AsociacionCreate(BaseModel):
 class SocioAsociacionCreate(BaseModel):
     id_socio: int = Field(gt=0)
     id_asociacion: int = Field(gt=0)
+
+
+class SocioValidacionCreate(BaseModel):
+    estado_sunat: Literal["activo", "habido", "inactivo"]
+    estado_rnp: Literal["vigente", "no_vigente", "no_registrado"]
+    score_riesgo: Literal["bajo", "medio", "alto"]
+    detalles: str | None = Field(default=None, max_length=250)
+

@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.schemas.common import ok
-from app.schemas.rrhh import AreaEmpleadoUpdate, AsistenciaCreate, ContratacionCreate, DestajoCreate, RenovacionContrato
+from app.schemas.rrhh import AreaEmpleadoUpdate, AsistenciaCreate, ContratacionCreate, DestajoCreate, RenovacionContrato, SstCreate
 from app.services import rrhh as service
 
 
@@ -195,3 +195,14 @@ def actualizar_area(id_empleado: int, payload: AreaEmpleadoUpdate, db: Session =
 def auditoria(limit: int = Query(default=200, ge=1, le=500), db: Session = Depends(get_db)):
     data = service.list_auditoria(db, limit=limit)
     return ok(data, {"total": len(data)})
+
+
+@router.get("/sst")
+def listar_sst(q: str | None = None, db: Session = Depends(get_db)):
+    return ok(service.list_sst(db, q=q))
+
+
+@router.post("/sst", status_code=201)
+def registrar_sst(payload: SstCreate, db: Session = Depends(get_db)):
+    return ok(service.create_sst(db, payload))
+

@@ -1,7 +1,7 @@
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
-from app.schemas.socios import AsociacionCreate, SocioAsociacionCreate, SocioCreate
+from app.schemas.socios import AsociacionCreate, SocioAsociacionCreate, SocioCreate, SocioValidacionCreate
 from app.services.db import execute, fetch_all, fetch_one, require_one
 
 
@@ -99,3 +99,65 @@ def link_socio_asociacion(db: Session, payload: SocioAsociacionCreate) -> dict:
 
 def list_vinculos(db: Session) -> list[dict]:
     return fetch_all(db, "SELECT TOP 200 * FROM dbo.Vista_Socios_Asociacion ORDER BY IDsocio DESC")
+
+
+def create_socio_validacion(db: Session, id_socio: int, payload: SocioValidacionCreate) -> dict:
+    require_one(db, "SELECT IDsocio FROM dbo.Socio WHERE IDsocio = :id_socio", {"id_socio": id_socio}, "Socio no encontrado")
+    row = fetch_one(
+        db,
+        """
+        INSERT INTO dbo.Proveedor_Validacion (IDsocio, EstadoSunat, EstadoRnp, ScoreRiesgo, Detalles)
+        OUTPUT INSERTED.IDvalidacion AS IDvalidacion
+        VALUES (:id_socio, :estado_sunat, :estado_rnp, :score_riesgo, :detalles)
+        """,
+        {**payload.model_dump(), "id_socio": id_socio}
+    )
+    execute(
+        db,
+        """
+        INSERT INTO dbo.RRHH_Auditoria (Modulo, Accion, Entidad, EntidadID, Descripcion, Payload)
+        VALUES ('Socios', 'INSERT_VALIDACION', 'Proveedor_Validacion', :id_val, :desc, NULL)
+        """,
+        {
+            "id_val": row["IDvalidacion"],
+            "desc": f"Validado socio ID {id_socio} con sunat={payload.estado_sunat}, rnp={payload.estado_rnp}, riesgo={payload.score_riesgo}"
+        }
+    )
+    return {**row, **payload.model_dump(), "id_socio": id_socio}
+
+
+def list_socio_validaciones(db: Session, id_socio: int) -> list[dict]:
+    require_one(db, "SELECT IDsocio FROM dbo.Socio WHERE IDsocio = :id_socio", {"id_socio": id_socio}, "Socio no encontrado")
+    return fetch_all(
+        db,
+        "SELECT * FROM dbo.Proveedor_Validacion WHERE IDsocio = :id_socio ORDER BY IDvalidacion DESC",
+        {"id_socio": id_socio}
+    )
+
+
+def list_proveedores_score(db: Session) -> list[dict]:
+    return fetch_all(
+        db,
+        """
+        SELECT 
+            s.IDsocio,
+            s.NumeroDocumento,
+            CONCAT(s.Nombres, ' ', s.ApellidoPaterno, ' ', s.ApellidoMaterno) AS SupplierName,
+            s.Email,
+            s.Celular,
+            ISNULL(v.EstadoSunat, 'no_validado') AS EstadoSunat,
+            ISNULL(v.EstadoRnp, 'no_validado') AS EstadoRnp,
+            ISNULL(v.ScoreRiesgo, 'medio') AS ScoreRiesgo,
+            v.FechaValidacion,
+            v.Detalles AS ValidacionDetalles
+        FROM dbo.Socio s
+        OUTER APPLY (
+            SELECT TOP 1 *
+            FROM dbo.Proveedor_Validacion pv
+            WHERE pv.IDsocio = s.IDsocio
+            ORDER BY pv.IDvalidacion DESC
+        ) v
+        ORDER BY s.IDsocio DESC
+        """
+    )
+

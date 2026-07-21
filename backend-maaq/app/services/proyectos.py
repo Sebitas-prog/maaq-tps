@@ -1,7 +1,15 @@
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
-from app.schemas.proyectos import ClienteProyectoCreate, EquipoProyectoCreate, ProyectoCreate, ProyectoEstadoUpdate
+from app.schemas.proyectos import (
+    ClienteProyectoCreate,
+    EquipoProyectoCreate,
+    ProyectoCreate,
+    ProyectoEstadoUpdate,
+    ProyectoAvanceCreate,
+    ProyectoCambioCreate,
+    ProyectoCambioEstadoUpdate,
+)
 from app.services.db import execute, fetch_all, fetch_one, require_one
 
 
@@ -174,3 +182,145 @@ def asignar_equipo(db: Session, id_proyecto: int, payload: EquipoProyectoCreate)
 
 def list_auditoria(db: Session) -> list[dict]:
     return fetch_all(db, "SELECT TOP 200 * FROM dbo.Auditoria_Proyecto ORDER BY IDauditoria DESC")
+
+
+def list_proyecto_avance(db: Session, id_proyecto: int) -> list[dict]:
+    require_one(db, "SELECT IDproyecto FROM dbo.Proyecto WHERE IDproyecto = :id_proyecto", {"id_proyecto": id_proyecto}, "Proyecto no encontrado")
+    return fetch_all(
+        db,
+        "SELECT * FROM dbo.Proyecto_Avance WHERE IDproyecto = :id_proyecto ORDER BY IDavance DESC",
+        {"id_proyecto": id_proyecto}
+    )
+
+
+def create_proyecto_avance(db: Session, id_proyecto: int, payload: ProyectoAvanceCreate) -> dict:
+    require_one(db, "SELECT IDproyecto FROM dbo.Proyecto WHERE IDproyecto = :id_proyecto", {"id_proyecto": id_proyecto}, "Proyecto no encontrado")
+    row = fetch_one(
+        db,
+        """
+        INSERT INTO dbo.Proyecto_Avance (IDproyecto, Fecha, Partida, Metrado, PorcentajeCompletado, Observacion)
+        OUTPUT INSERTED.IDavance AS IDavance
+        VALUES (:id_proyecto, :fecha, :partida, :metrado, :porcentaje_completado, :observacion)
+        """,
+        {**payload.model_dump(), "id_proyecto": id_proyecto}
+    )
+    execute(
+        db,
+        """
+        INSERT INTO dbo.RRHH_Auditoria (Modulo, Accion, Entidad, EntidadID, Descripcion, Payload)
+        VALUES ('Proyectos', 'INSERT_AVANCE', 'Proyecto_Avance', :id_avance, :desc, NULL)
+        """,
+        {
+            "id_avance": row["IDavance"],
+            "desc": f"Registrado avance en proyecto ID {id_proyecto} partida {payload.partida} ({payload.porcentaje_completado}%)"
+        }
+    )
+    return {**row, **payload.model_dump(), "id_proyecto": id_proyecto}
+
+
+def list_proyecto_cambios(db: Session, id_proyecto: int) -> list[dict]:
+    require_one(db, "SELECT IDproyecto FROM dbo.Proyecto WHERE IDproyecto = :id_proyecto", {"id_proyecto": id_proyecto}, "Proyecto no encontrado")
+    return fetch_all(
+        db,
+        "SELECT * FROM dbo.Proyecto_Cambio WHERE IDproyecto = :id_proyecto ORDER BY IDcambio DESC",
+        {"id_proyecto": id_proyecto}
+    )
+
+
+def create_proyecto_cambio(db: Session, id_proyecto: int, payload: ProyectoCambioCreate) -> dict:
+    require_one(db, "SELECT IDproyecto FROM dbo.Proyecto WHERE IDproyecto = :id_proyecto", {"id_proyecto": id_proyecto}, "Proyecto no encontrado")
+    row = fetch_one(
+        db,
+        """
+        INSERT INTO dbo.Proyecto_Cambio (IDproyecto, Tipo, Descripcion, MontoAdicional, Estado)
+        OUTPUT INSERTED.IDcambio AS IDcambio
+        VALUES (:id_proyecto, :tipo, :descripcion, :monto_adicional, 'pendiente')
+        """,
+        {**payload.model_dump(), "id_proyecto": id_proyecto}
+    )
+    execute(
+        db,
+        """
+        INSERT INTO dbo.RRHH_Auditoria (Modulo, Accion, Entidad, EntidadID, Descripcion, Payload)
+        VALUES ('Proyectos', 'INSERT_CAMBIO', 'Proyecto_Cambio', :id_cambio, :desc, NULL)
+        """,
+        {
+            "id_cambio": row["IDcambio"],
+            "desc": f"Registrado cambio {payload.tipo} en proyecto ID {id_proyecto} con monto adicional {payload.monto_adicional}"
+        }
+    )
+    return {**row, **payload.model_dump(), "id_proyecto": id_proyecto, "estado": "pendiente"}
+
+
+def update_proyecto_cambio_estado(db: Session, id_proyecto: int, id_cambio: int, payload: ProyectoCambioEstadoUpdate) -> dict:
+    require_one(db, "SELECT IDproyecto FROM dbo.Proyecto WHERE IDproyecto = :id_proyecto", {"id_proyecto": id_proyecto}, "Proyecto no encontrado")
+    cambio = require_one(
+        db,
+        "SELECT * FROM dbo.Proyecto_Cambio WHERE IDcambio = :id_cambio AND IDproyecto = :id_proyecto",
+        {"id_cambio": id_cambio, "id_proyecto": id_proyecto},
+        "Cambio no encontrado"
+    )
+    execute(
+        db,
+        "UPDATE dbo.Proyecto_Cambio SET Estado = :estado WHERE IDcambio = :id_cambio",
+        {"estado": payload.estado, "id_cambio": id_cambio}
+    )
+    execute(
+        db,
+        """
+        INSERT INTO dbo.RRHH_Auditoria (Modulo, Accion, Entidad, EntidadID, Descripcion, Payload)
+        VALUES ('Proyectos', 'UPDATE_CAMBIO_ESTADO', 'Proyecto_Cambio', :id_cambio, :desc, NULL)
+        """,
+        {
+            "id_cambio": id_cambio,
+            "desc": f"Actualizado estado de cambio {id_cambio} a {payload.estado}"
+        }
+    )
+    return {**cambio, "estado": payload.estado}
+
+
+def get_proyecto_valorizacion(db: Session, id_proyecto: int) -> dict:
+    proyecto = require_one(db, "SELECT * FROM dbo.Proyecto WHERE IDproyecto = :id_proyecto", {"id_proyecto": id_proyecto}, "Proyecto no encontrado")
+    
+    progress = fetch_one(
+        db,
+        """
+        SELECT 
+            ISNULL(MAX(PorcentajeCompletado), 0) AS UltimoAvance,
+            ISNULL(SUM(Metrado), 0) AS TotalMetrado
+        FROM dbo.Proyecto_Avance 
+        WHERE IDproyecto = :id_proyecto
+        """,
+        {"id_proyecto": id_proyecto}
+    )
+    
+    additional = fetch_one(
+        db,
+        """
+        SELECT 
+            ISNULL(SUM(MontoAdicional), 0) AS PresupuestoAdicional
+        FROM dbo.Proyecto_Cambio 
+        WHERE IDproyecto = :id_proyecto AND Estado = 'aprobado'
+        """,
+        {"id_proyecto": id_proyecto}
+    )
+    
+    presupuesto_base = float(proyecto["Presupuesto"])
+    presupuesto_adicional = float(additional["PresupuestoAdicional"]) if additional else 0.0
+    presupuesto_total = presupuesto_base + presupuesto_adicional
+    ultimo_avance = float(progress["UltimoAvance"]) if progress else 0.0
+    total_metrado = float(progress["TotalMetrado"]) if progress else 0.0
+    valorizacion = (ultimo_avance / 100.0) * presupuesto_total
+
+    return {
+        "id_proyecto": id_proyecto,
+        "nombre": proyecto["Nombre"],
+        "jefe_proyecto": proyecto["JefeProyecto"],
+        "presupuesto_base": presupuesto_base,
+        "presupuesto_adicional": presupuesto_adicional,
+        "presupuesto_total": presupuesto_total,
+        "ultimo_avance_pct": ultimo_avance,
+        "total_metrado": total_metrado,
+        "valorizacion": round(valorizacion, 2)
+    }
+

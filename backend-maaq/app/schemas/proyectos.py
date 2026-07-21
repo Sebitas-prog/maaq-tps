@@ -40,3 +40,22 @@ class ClienteProyectoCreate(BaseModel):
 
 class EquipoProyectoCreate(BaseModel):
     id_equipo: int = Field(gt=0)
+
+
+class ProyectoAvanceCreate(BaseModel):
+    fecha: date
+    partida: str = Field(min_length=1, max_length=120)
+    metrado: Decimal = Field(ge=0, max_digits=10, decimal_places=2)
+    porcentaje_completado: Decimal = Field(ge=0, le=100, max_digits=5, decimal_places=2)
+    observacion: str | None = Field(default=None, max_length=250)
+
+
+class ProyectoCambioCreate(BaseModel):
+    tipo: str = Field(min_length=1, max_length=30)
+    descripcion: str = Field(min_length=1, max_length=500)
+    monto_adicional: Decimal = Field(default=Decimal("0"), ge=0, max_digits=12, decimal_places=2)
+
+
+class ProyectoCambioEstadoUpdate(BaseModel):
+    estado: str = Field(min_length=1, max_length=20)
+

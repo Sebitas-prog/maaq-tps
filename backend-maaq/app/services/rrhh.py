@@ -16,7 +16,7 @@ from reportlab.platypus import LongTable, Paragraph, SimpleDocTemplate, Spacer, 
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
-from app.schemas.rrhh import AsistenciaCreate, ContratacionCreate, DestajoCreate
+from app.schemas.rrhh import AsistenciaCreate, ContratacionCreate, DestajoCreate, SstCreate
 from app.services.db import execute, fetch_all, fetch_one, require_one
 
 
@@ -986,6 +986,8 @@ REPORTE_TITULOS = {
     "ingresantes_rango": "Ingresantes por rango",
     "planilla_rango": "Planilla por rango",
     "asistencia_mes_pago": "Asistencia por mes de pago",
+    "kpis_obra": "KPIs de obra (Avance vs Presupuesto)",
+    "proveedores_score": "Proveedores y score de riesgo",
 }
 
 
@@ -1022,6 +1024,32 @@ def _columnas_reporte(tipo: str, include_area: bool = True) -> list[tuple[str, s
             ("Extras", "Extras"),
             ("TotalDestajo", "Destajo"),
             ("TotalPlanilla", "Total"),
+        ]
+        return columns if include_area else [column for column in columns if column[0] != "Area"]
+    if tipo == "kpis_obra":
+        columns = [
+            ("IDproyecto", "ID"),
+            ("NombreObra", "Obra"),
+            ("JefeProyecto", "Jefe de Proyecto"),
+            ("Area", "Area"),
+            ("PresupuestoBase", "Presupuesto Base"),
+            ("PresupuestoAdicional", "Monto Adicional"),
+            ("PresupuestoTotal", "Presupuesto Total"),
+            ("UltimoAvancePct", "Avance"),
+            ("Valorizacion", "Valorizacion"),
+        ]
+        return columns if include_area else [column for column in columns if column[0] != "Area"]
+    if tipo == "proveedores_score":
+        columns = [
+            ("IDsocio", "ID"),
+            ("NumeroDocumento", "RUC / Doc"),
+            ("SupplierName", "Proveedor"),
+            ("Email", "Email"),
+            ("Celular", "Celular"),
+            ("Area", "Area"),
+            ("EstadoSunat", "Estado SUNAT"),
+            ("EstadoRnp", "Vigencia RNP"),
+            ("ScoreRiesgo", "Riesgo"),
         ]
         return columns if include_area else [column for column in columns if column[0] != "Area"]
     columns = [
@@ -1684,6 +1712,72 @@ def reporte_personalizado(
             ORDER BY Fecha DESC, Area ASC, Empleado ASC
             """,
             params,
+        )
+
+    if tipo == "kpis_obra":
+        where_ko = ["1 = 1"]
+        if q:
+            where_ko.append("(p.Nombre LIKE :q OR p.JefeProyecto LIKE :q)")
+            params["q"] = f"%{q}%"
+        return fetch_all(
+            db,
+            f"""
+            SELECT TOP (:limit)
+                p.IDproyecto,
+                p.Nombre AS NombreObra,
+                p.JefeProyecto,
+                p.Presupuesto AS PresupuestoBase,
+                ISNULL(c.PresupuestoAdicional, 0) AS PresupuestoAdicional,
+                (p.Presupuesto + ISNULL(c.PresupuestoAdicional, 0)) AS PresupuestoTotal,
+                ISNULL(a.UltimoAvance, 0) AS UltimoAvancePct,
+                ROUND((ISNULL(a.UltimoAvance, 0) / 100.0) * (p.Presupuesto + ISNULL(c.PresupuestoAdicional, 0)), 2) AS Valorizacion,
+                'Proyectos' AS Area
+            FROM dbo.Proyecto p
+            OUTER APPLY (
+                SELECT SUM(MontoAdicional) AS PresupuestoAdicional
+                FROM dbo.Proyecto_Cambio pc
+                WHERE pc.IDproyecto = p.IDproyecto AND pc.Estado = 'aprobado'
+            ) c
+            OUTER APPLY (
+                SELECT MAX(PorcentajeCompletado) AS UltimoAvance
+                FROM dbo.Proyecto_Avance pa
+                WHERE pa.IDproyecto = p.IDproyecto
+            ) a
+            WHERE {" AND ".join(where_ko)}
+            ORDER BY p.IDproyecto DESC
+            """,
+            params
+        )
+
+    if tipo == "proveedores_score":
+        where_ps = ["1 = 1"]
+        if q:
+            where_ps.append("(s.Nombres LIKE :q OR s.ApellidoPaterno LIKE :q OR s.NumeroDocumento LIKE :q)")
+            params["q"] = f"%{q}%"
+        return fetch_all(
+            db,
+            f"""
+            SELECT TOP (:limit)
+                s.IDsocio,
+                s.NumeroDocumento,
+                CONCAT(s.Nombres, ' ', s.ApellidoPaterno, ' ', s.ApellidoMaterno) AS SupplierName,
+                s.Email,
+                s.Celular,
+                ISNULL(v.EstadoSunat, 'no_validado') AS EstadoSunat,
+                ISNULL(v.EstadoRnp, 'no_validado') AS EstadoRnp,
+                ISNULL(v.ScoreRiesgo, 'medio') AS ScoreRiesgo,
+                'Proveedores' AS Area
+            FROM dbo.Socio s
+            OUTER APPLY (
+                SELECT TOP 1 *
+                FROM dbo.Proveedor_Validacion pv
+                WHERE pv.IDsocio = s.IDsocio
+                ORDER BY pv.IDvalidacion DESC
+            ) v
+            WHERE {" AND ".join(where_ps)}
+            ORDER BY s.IDsocio DESC
+            """,
+            params
         )
 
     where = ["1 = 1"]
@@ -2584,3 +2678,53 @@ def list_auditoria(db: Session, limit: int = 200) -> list[dict]:
         """,
         {"limit": limit},
     )
+
+
+def list_sst(db: Session, q: str | None = None) -> list[dict]:
+    params: dict[str, Any] = {}
+    where = ""
+    if q:
+        where = """
+        WHERE s.Descripcion LIKE :q
+           OR s.Tipo LIKE :q
+           OR e.Nombres LIKE :q
+           OR e.ApellidoPaterno LIKE :q
+        """
+        params["q"] = f"%{q}%"
+    return fetch_all(
+        db,
+        f"""
+        SELECT 
+            s.*,
+            CONCAT(e.Nombres, ' ', e.ApellidoPaterno, ' ', e.ApellidoMaterno) AS Empleado,
+            e.NumeroDocumento
+        FROM dbo.SST_Registro s
+        JOIN dbo.Empleado e ON s.IDempleado = e.IDempleado
+        {where}
+        ORDER BY s.IDsst DESC
+        """,
+        params
+    )
+
+
+def create_sst(db: Session, payload: SstCreate) -> dict:
+    _require_empleado(db, payload.id_empleado)
+    row = fetch_one(
+        db,
+        """
+        INSERT INTO dbo.SST_Registro (IDempleado, Tipo, Descripcion, Fecha, Estado)
+        OUTPUT INSERTED.IDsst AS IDsst
+        VALUES (:id_empleado, :tipo, :descripcion, :fecha, :estado)
+        """,
+        payload.model_dump()
+    )
+    _audit(
+        db,
+        "sst",
+        "INSERT",
+        "SST_Registro",
+        row["IDsst"],
+        f"Registrado SST {payload.tipo} para empleado ID {payload.id_empleado}: {payload.descripcion}"
+    )
+    return {**row, **payload.model_dump()}
+

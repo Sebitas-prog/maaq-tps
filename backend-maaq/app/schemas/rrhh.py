@@ -60,3 +60,12 @@ class DestajoCreate(BaseModel):
 class AreaEmpleadoUpdate(BaseModel):
     area: str = Field(min_length=1, max_length=50)
     id_tipo_empleado: int | None = Field(default=None, gt=0)
+
+
+class SstCreate(BaseModel):
+    id_empleado: int = Field(gt=0)
+    tipo: Literal["EPP", "capacitacion"]
+    descripcion: str = Field(min_length=1, max_length=250)
+    fecha: date
+    estado: Literal["entregado", "pendiente", "programado"]
+
