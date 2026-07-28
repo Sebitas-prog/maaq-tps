@@ -49,7 +49,7 @@ def create_requerimiento(db: Session, payload: RequerimientoCreate) -> dict:
 
 
 def validate_requerimiento(db: Session, id_req: int, estado: str) -> dict:
-    if estado not in ("aprobado_erp", "rechazado"):
+    if estado not in ("aprobado", "rechazado"):
         raise AppError("Estado invalido para validacion", 400, "INVALID_STATE")
     req = require_one(
         db,
@@ -100,7 +100,7 @@ def create_recepcion(db: Session, payload: RecepcionCreate) -> dict:
         {"id_requerimiento": payload.id_requerimiento},
         "Requerimiento no encontrado"
     )
-    if req["Estado"] != "aprobado_erp":
+    if req["Estado"] != "aprobado":
         raise AppError("El requerimiento debe estar aprobado por el ERP antes de ser recibido en obra", 400, "REQ_NOT_APPROVED")
         
     row = fetch_one(

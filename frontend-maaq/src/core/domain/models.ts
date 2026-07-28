@@ -1,5 +1,5 @@
-export type Row = Record<string, unknown>;
-export type ModuleId = "dashboard" | "contratacion" | "contratos" | "asistencia" | "reportes" | "proyectos" | "logistica" | "documentacion";
+export type Row = Record<string, any>;
+export type ModuleId = "dashboard" | "contratacion" | "contratos" | "asistencia" | "reportes" | "proyectos" | "logistica" | "documentacion" | "obras";
 
 export type RrhhDashboardData = {
   kpis: Row;

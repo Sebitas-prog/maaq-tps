@@ -20,12 +20,33 @@ import {
   ShieldCheck,
   UserRoundPlus,
   Users,
-  WalletCards
+  WalletCards,
+  ShieldAlert,
+  Activity,
+  BarChart2,
+  Percent,
+  Eye,
+  Edit2,
+  TrendingUp,
+  Package,
+  Truck,
+  Coins
 } from "lucide-react";
 import { FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { API_URL, CatalogItem, Catalogs, api } from "./infrastructure/http/api";
-import { Field, SemaforoBadge } from "./presentation/components/UI";
-
+import { Field, SemaforoBadge, Modal, CatalogField, ContractSearchField } from "./presentation/components/UI";
+import { DataTable, AreaTabbedDataTable, GroupedDataTable } from "./presentation/components/Tables";
+import { ChartCard, BarChart, PieChart, LineChart } from "./presentation/components/Charts";
+import { DashboardModule } from "./presentation/modules/DashboardModule";
+import { ObrasModule } from "./presentation/modules/ObrasModule";
+import { ProyectosModule } from "./presentation/modules/ProyectosModule";
+import { LogisticaModule } from "./presentation/modules/LogisticaModule";
+import { ContratacionModule } from "./presentation/modules/ContratacionModule";
+import { ContratosModule } from "./presentation/modules/ContratosModule";
+import { AsistenciaModule } from "./presentation/modules/AsistenciaModule";
+import { ReportesModule } from "./presentation/modules/ReportesModule";
+import { DocumentacionModule } from "./presentation/modules/DocumentacionModule";
 import {
   Row,
   ModuleId,
@@ -37,174 +58,44 @@ import {
   LoginResponse
 } from "./core/domain/models";
 
-const modules: Array<{ id: ModuleId; label: string; icon: ReactNode }> = [
-  { id: "dashboard", label: "Inicio", icon: <LayoutDashboard size={18} /> },
-  { id: "contratacion", label: "Contratacion", icon: <UserRoundPlus size={18} /> },
-  { id: "contratos", label: "Contratos", icon: <CalendarClock size={18} /> },
-  { id: "asistencia", label: "Asistencia", icon: <ClipboardCheck size={18} /> },
-  { id: "proyectos", label: "Proyectos", icon: <Building2 size={18} /> },
-  { id: "logistica", label: "Logistica", icon: <BriefcaseBusiness size={18} /> },
-  { id: "reportes", label: "Reportes", icon: <FileText size={18} /> },
-  { id: "documentacion", label: "Documentacion", icon: <BookOpen size={18} /> }
-];
+import {
+  modules,
+  moduleMenus,
+  AREA_OPTIONS,
+  AREA_COLORS,
+  reporteTipos,
+  CHART_COLORS
+} from "./core/domain/constants";
 
-const moduleMenus: Record<ModuleId, Array<{ label: string; detail: string }>> = {
-  dashboard: [
-    { label: "Dashboard principal", detail: "Plantilla activa, alertas y planilla" },
-    { label: "Mapa de flujo", detail: "Tres modulos RRHH conectados" },
-    { label: "Acciones globales", detail: "Busqueda, historial y exportacion" }
-  ],
-  contratacion: [
-    { label: "Nuevo empleado", detail: "Admin llena el formulario" },
-    { label: "Validacion", detail: "DNI unico y campos completos" },
-    { label: "Reporte de altas", detail: "Empleado guardado con contrato" }
-  ],
-  contratos: [
-    { label: "Lista semaforo", detail: "Verde, amarillo y rojo" },
-    { label: "Acciones", detail: "Renovar, liquidar o revisar detalle" },
-    { label: "Vigencia y bajas", detail: "Alertas por vencimiento" }
-  ],
-  asistencia: [
-    { label: "Registrar asistencia", detail: "Fecha, obra y trabajador" },
-    { label: "Ingresar destajo", detail: "Partida, metrado y tarifa" },
-    { label: "Planilla", detail: "Jornal, destajo y extras" }
-  ],
-  proyectos: [
-    { label: "Nuevo proyecto", detail: "Registrar codigo, sector y jefe" },
-    { label: "Control de avance", detail: "Ingresar metrados y avances" },
-    { label: "Valorizacion", detail: "Reportes de avance y adicionales" }
-  ],
-  logistica: [
-    { label: "Requerimientos", detail: "Materiales y partidas de obra" },
-    { label: "Aprobacion ERP", detail: "Validacion y control de stock" },
-    { label: "Recepcion obra", detail: "Ingreso de guias y OC" }
-  ],
-  reportes: [
-    { label: "Personal activo", detail: "Por obra y contrato vigente" },
-    { label: "Planilla total", detail: "Exportacion Excel y PDF" },
-    { label: "Historial", detail: "Cambios auditados" }
-  ],
-  documentacion: [
-    { label: "Guía de Procesos", detail: "Pasos detallados de todos los módulos" }
-  ]
-};
+import {
+  emptyContratacion,
+  emptyBoleta,
+  emptyAsistencia,
+  emptyDestajo,
+  emptyEditEmpleado,
+  emptyReporte,
+  emptyObraFisica
+} from "./core/domain/forms";
 
-const toInputDate = (value: Date) => {
-  const local = new Date(value.getTime() - value.getTimezoneOffset() * 60000);
-  return local.toISOString().slice(0, 10);
-};
+import {
+  toInputDate,
+  formatModuleName,
+  today,
+  addDays,
+  countLabel,
+  areaLabel,
+  areaRank,
+  salarioMensualArea,
+  salarioDiarioArea,
+  obraOptionKey,
+  formatMoney,
+  shortLabel,
+  groupRowsByArea,
+  formatValue,
+  numericValue,
+  optionalText
+} from "./core/utils/formatters";
 
-const today = () => toInputDate(new Date());
-
-const addDays = (days: number) => {
-  const value = new Date();
-  value.setDate(value.getDate() + days);
-  return toInputDate(value);
-};
-
-const AREA_OPTIONS = [
-  "Gerencia",
-  "Administracion",
-  "Recursos Humanos",
-  "Operaciones",
-  "Logistica",
-  "Ingenieria y Planeamiento",
-  "Ejecucion de Obras",
-  "Seguridad y Salud"
-];
-
-const AREA_SALARIOS_MENSUALES: Record<string, number> = {
-  gerencia: 4500,
-  administracion: 2300,
-  "recursos humanos": 2500,
-  operaciones: 2800,
-  logistica: 2200,
-  "ingenieria y planeamiento": 3500,
-  "ejecucion de obras": 3000,
-  "seguridad y salud": 2600
-};
-
-const emptyContratacion = {
-  id_tipo_documento: "1",
-  numero_documento: "",
-  apellido_paterno: "",
-  apellido_materno: "",
-  nombres: "",
-  email: "",
-  celular: "",
-  id_tipo_empleado: "",
-  area: "",
-  id_proyecto: "",
-  obra: "",
-  cargo: "",
-  fecha_inicio: today(),
-  fecha_fin: addDays(30),
-  salario_diario: "60.00"
-};
-
-const emptyBoleta = {
-  id_contrato: "",
-  fecha_cese: today(),
-  motivo: "renuncia"
-};
-
-const emptyAsistencia = {
-  id_empleado: "",
-  id_contrato: "",
-  fecha: today(),
-  obra: "",
-  estado: "presente",
-  horas: "8.00",
-  extras: "0.00",
-  observacion: ""
-};
-
-const emptyDestajo = {
-  id_empleado: "",
-  id_contrato: "",
-  fecha: today(),
-  obra: "",
-  partida: "",
-  metrado: "",
-  tarifa: "",
-  observacion: ""
-};
-
-const emptyEditEmpleado = {
-  id_empleado: "",
-  numero_documento: "",
-  nombres: "",
-  apellido_paterno: "",
-  apellido_materno: "",
-  email: "",
-  celular: "",
-  area: ""
-};
-
-const emptyReporte = {
-  tipo: "contratos",
-  area: "",
-  estado: "",
-  desde: "",
-  hasta: "",
-  mes_pago: today().slice(0, 7),
-  q: "",
-  dias: "30",
-  limit: "1000"
-};
-
-const reporteTipos = [
-  { value: "contratos", label: "Contratos generales" },
-  { value: "contratos_activos", label: "Contratos activos" },
-  { value: "contratos_vencidos", label: "Contratos vencidos" },
-  { value: "contratos_por_vencer", label: "Contratos por vencer" },
-  { value: "empleados_area", label: "Empleados por area" },
-  { value: "ingresantes_rango", label: "Ingresantes por rango" },
-  { value: "planilla_rango", label: "Planilla por rango" },
-  { value: "asistencia_mes_pago", label: "Asistencia por mes de pago" },
-  { value: "kpis_obra", label: "KPIs de obra (Avance vs Presupuesto)" },
-  { value: "proveedores_score", label: "Proveedores y score de riesgo" }
-];
 
 const asistenciaEstados = [
   { value: "presente", label: "Presente" },
@@ -214,12 +105,7 @@ const asistenciaEstados = [
   { value: "descanso", label: "Descanso" }
 ];
 
-const companyFacts = [
-  { label: "Organizacion", value: "Constructora MAAQ Arquitectos e Ingenieros S.A.C." },
-  { label: "Ubicacion", value: "Tingo Maria, provincia de Leoncio Prado, Peru" },
-  { label: "Especialidad", value: "Arquitectura, ingenieria y construccion civil" },
-  { label: "Sistema", value: "TPS para control de personal, contratos, asistencia y destajo" }
-];
+
 
 const companyPurpose = [
   {
@@ -240,7 +126,7 @@ const bpmFocus = [
   "Asistencia y destajo integrados a planilla."
 ];
 
-const CHART_COLORS = ["#ff3f62", "#0f766e", "#f59e0b", "#2563eb", "#7c3aed", "#14b8a6", "#ef4444", "#64748b"];
+
 
 function asNumber(value: string) {
   return Number(value);
@@ -250,409 +136,18 @@ function optionalNumber(value: string) {
   return value.trim() ? Number(value) : undefined;
 }
 
-function optionalText(value: string) {
-  return value.trim() ? value.trim() : null;
-}
-
-function formatValue(value: unknown) {
-  if (value === null || value === undefined || value === "") return "-";
-  if (typeof value === "number") return value.toLocaleString("es-PE");
-  return String(value);
-}
-
-function numericValue(value: unknown) {
-  const numberValue = Number(value ?? 0);
-  return Number.isFinite(numberValue) ? numberValue : 0;
-}
-
-function countLabel(count: number) {
-  return `${count} registro${count === 1 ? "" : "s"}`;
-}
-
-function areaLabel(row: Row) {
-  const value = String(row.Area ?? row.area ?? "Sin area").trim();
-  return value || "Sin area";
-}
-
-function areaRank(area: string) {
-  const index = AREA_OPTIONS.findIndex((item) => item.toLowerCase() === area.toLowerCase());
-  return index === -1 ? AREA_OPTIONS.length : index;
-}
-
-function salarioMensualArea(area: string) {
-  return AREA_SALARIOS_MENSUALES[area.trim().toLowerCase()] ?? 1800;
-}
-
-function salarioDiarioArea(area: string) {
-  return (salarioMensualArea(area) / 30).toFixed(2);
-}
-
-function obraOptionKey(item: ObraOption) {
-  return item.IDproyecto ? `proyecto:${item.IDproyecto}` : `obra:${item.NombreObra}`;
-}
-
-function formatMoney(value: number) {
-  return value.toLocaleString("es-PE", { style: "currency", currency: "PEN" });
-}
-
-function shortLabel(value: string, maxLength = 18) {
-  return value.length > maxLength ? `${value.slice(0, maxLength - 1)}...` : value;
-}
-
-function groupRowsByArea(rows: Row[]) {
-  const grouped = new Map<string, Row[]>();
-  rows.forEach((row) => {
-    const area = areaLabel(row);
-    grouped.set(area, [...(grouped.get(area) ?? []), row]);
-  });
-  return Array.from(grouped.entries()).sort(([areaA], [areaB]) => {
-    const rankDiff = areaRank(areaA) - areaRank(areaB);
-    return rankDiff || areaA.localeCompare(areaB);
-  });
-}
+// formatters imported
 
 
 
-function CatalogField({
-  label,
-  value,
-  onChange,
-  items,
-  required = true
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  items?: CatalogItem[];
-  required?: boolean;
-}) {
-  if (!items?.length) {
-    return (
-      <Field label={label}>
-        <input value={value} onChange={(event) => onChange(event.target.value)} type="number" min="1" required={required} />
-      </Field>
-    );
-  }
-
-  return (
-    <Field label={label}>
-      <select value={value} onChange={(event) => onChange(event.target.value)} required={required}>
-        {!required && <option value="">Sin asignar</option>}
-        {items.map((item) => (
-          <option key={item.id} value={item.id}>
-            {item.label}
-          </option>
-        ))}
-      </select>
-    </Field>
-  );
-}
 
 
 
-function DataTable({
-  columns,
-  rows,
-  empty
-}: {
-  columns: Array<{ key: string; label: string; render?: (row: Row) => ReactNode }>;
-  rows: Row[];
-  empty: string;
-}) {
-  if (!rows.length) return <div className="empty">{empty}</div>;
 
-  return (
-    <div className="table-shell">
-      <table>
-        <thead>
-          <tr>
-            {columns.map((column) => (
-              <th key={column.key}>{column.label}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, index) => (
-            <tr key={`${columns[0]?.key}-${index}`}>
-              {columns.map((column) => (
-                <td key={column.key}>{column.render ? column.render(row) : formatValue(row[column.key])}</td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
 
-function contractOptionLabel(row: Row) {
-  return `${formatValue(row.CodigoContrato)} - ${formatValue(row.Empleado)} - ${formatValue(row.Obra)}`;
-}
 
-function ContractSearchField({
-  id,
-  label,
-  value,
-  contratos,
-  onChange
-}: {
-  id: string;
-  label: string;
-  value: string;
-  contratos: Row[];
-  onChange: (idContrato: string) => void;
-}) {
-  const selected = contratos.find((item) => String(item.IDcontrato) === value);
-  const selectedLabel = selected ? contractOptionLabel(selected) : "";
-  const [query, setQuery] = useState(selectedLabel);
-  const lastSelectedLabel = useRef(selectedLabel);
-  const listId = `${id}-options`;
 
-  useEffect(() => {
-    if (selectedLabel) {
-      setQuery(selectedLabel);
-      lastSelectedLabel.current = selectedLabel;
-    } else if (!value && query === lastSelectedLabel.current) {
-      setQuery("");
-      lastSelectedLabel.current = "";
-    }
-  }, [query, selectedLabel, value]);
 
-  function handleQueryChange(nextQuery: string) {
-    setQuery(nextQuery);
-    const exact = contratos.find((item) => contractOptionLabel(item) === nextQuery);
-    onChange(exact ? String(exact.IDcontrato) : "");
-  }
-
-  return (
-    <Field label={label} wide className="contract-field">
-      <div className="contract-search">
-        <Search size={17} />
-        <input
-          value={query}
-          list={listId}
-          onChange={(event) => handleQueryChange(event.target.value)}
-          placeholder="Escribe codigo, nombre u obra"
-          autoComplete="off"
-          required
-        />
-      </div>
-      <datalist id={listId}>
-        {contratos.map((item) => (
-          <option key={String(item.IDcontrato)} value={contractOptionLabel(item)} />
-        ))}
-      </datalist>
-    </Field>
-  );
-}
-
-function ChartCard({ title, detail, children }: { title: string; detail: string; children: ReactNode }) {
-  return (
-    <article className="chart-card">
-      <header>
-        <div>
-          <span>Analisis</span>
-          <h3>{title}</h3>
-        </div>
-        <p>{detail}</p>
-      </header>
-      {children}
-    </article>
-  );
-}
-
-function BarChart({ data, valueLabel = "registros" }: { data: ChartDatum[]; valueLabel?: string }) {
-  const max = Math.max(...data.map((item) => item.value), 1);
-  if (!data.length) return <div className="empty">No hay datos para graficar</div>;
-  return (
-    <div className="stat-bars">
-      {data.map((item, index) => (
-        <div className="stat-bar-row" key={item.label}>
-          <span title={item.label}>{shortLabel(item.label, 24)}</span>
-          <div>
-            <i style={{ width: `${Math.max((item.value / max) * 100, 2)}%`, background: item.color ?? CHART_COLORS[index % CHART_COLORS.length] }} />
-          </div>
-          <strong>
-            {valueLabel === "S/" ? `S/ ${formatValue(item.value)}` : `${formatValue(item.value)} ${valueLabel}`}
-          </strong>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function PieChart({ data }: { data: ChartDatum[] }) {
-  const total = data.reduce((sum, item) => sum + item.value, 0);
-  const radius = 46;
-  const circumference = 2 * Math.PI * radius;
-  let offset = 0;
-
-  if (!total) return <div className="empty">No hay datos para graficar</div>;
-
-  return (
-    <div className="pie-layout">
-      <svg className="pie-chart" viewBox="0 0 120 120" role="img" aria-label="Grafico circular">
-        <circle cx="60" cy="60" r={radius} fill="none" stroke="#edf1ea" strokeWidth="22" />
-        {data.map((item, index) => {
-          const length = (item.value / total) * circumference;
-          const segment = (
-            <circle
-              key={item.label}
-              cx="60"
-              cy="60"
-              r={radius}
-              fill="none"
-              stroke={item.color ?? CHART_COLORS[index % CHART_COLORS.length]}
-              strokeDasharray={`${length} ${circumference - length}`}
-              strokeDashoffset={-offset}
-              strokeLinecap="butt"
-              strokeWidth="22"
-              transform="rotate(-90 60 60)"
-            />
-          );
-          offset += length;
-          return segment;
-        })}
-        <text x="60" y="57" textAnchor="middle" className="pie-chart__total">
-          {formatValue(total)}
-        </text>
-        <text x="60" y="73" textAnchor="middle" className="pie-chart__label">
-          total
-        </text>
-      </svg>
-      <div className="pie-legend">
-        {data.map((item, index) => (
-          <span key={item.label}>
-            <i style={{ background: item.color ?? CHART_COLORS[index % CHART_COLORS.length] }} />
-            {item.label}
-            <strong>{formatValue(item.value)}</strong>
-          </span>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function LineChart({ data }: { data: ChartDatum[] }) {
-  if (!data.length) return <div className="empty">No hay datos para graficar</div>;
-
-  const width = 340;
-  const height = 190;
-  const paddingX = 34;
-  const paddingY = 24;
-  const max = Math.max(...data.map((item) => item.value), 1);
-  const points = data.map((item, index) => {
-    const x = data.length === 1 ? width / 2 : paddingX + (index * (width - paddingX * 2)) / (data.length - 1);
-    const y = height - paddingY - (item.value / max) * (height - paddingY * 2);
-    return { ...item, x, y };
-  });
-
-  return (
-    <div className="line-chart-wrap">
-      <svg className="line-chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Grafico de lineas">
-        <line x1={paddingX} y1={height - paddingY} x2={width - paddingX} y2={height - paddingY} />
-        <line x1={paddingX} y1={paddingY} x2={paddingX} y2={height - paddingY} />
-        <polyline points={points.map((point) => `${point.x},${point.y}`).join(" ")} />
-        {points.map((point) => (
-          <g key={point.label}>
-            <circle cx={point.x} cy={point.y} r="4" />
-            <text x={point.x} y={height - 6} textAnchor="middle">
-              {shortLabel(point.label, 7)}
-            </text>
-            <text x={point.x} y={Math.max(point.y - 9, 12)} textAnchor="middle" className="line-chart__value">
-              {formatValue(point.value)}
-            </text>
-          </g>
-        ))}
-      </svg>
-    </div>
-  );
-}
-
-function GroupedDataTable({
-  columns,
-  rows,
-  empty,
-  collapsible = false,
-  defaultOpen = true,
-  scrollRows = false,
-  searchable = false,
-  searchPlaceholder = "Buscar"
-}: {
-  columns: Array<{ key: string; label: string; render?: (row: Row) => ReactNode }>;
-  rows: Row[];
-  empty: string;
-  collapsible?: boolean;
-  defaultOpen?: boolean;
-  scrollRows?: boolean;
-  searchable?: boolean;
-  searchPlaceholder?: string;
-}) {
-  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
-  const [groupSearch, setGroupSearch] = useState<Record<string, string>>({});
-  if (!rows.length) return <div className="empty">{empty}</div>;
-
-  return (
-    <div className={collapsible ? "area-group-list area-group-list--collapsible" : "area-group-list"}>
-      {groupRowsByArea(rows).map(([area, group], index) => {
-        const isOpen = openGroups[area] ?? defaultOpen;
-        const query = groupSearch[area]?.trim().toLowerCase() ?? "";
-        const filteredGroup = searchable && query
-          ? group.filter((row) => String(row.Empleado ?? row.Nombres ?? "").toLowerCase().includes(query))
-          : group;
-        const bodyId = `area-group-${area.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
-        return (
-          <section className={`area-group area-group--${index % 6} ${collapsible ? "area-group--collapsible" : ""} ${scrollRows ? "area-group--scroll" : ""}`} key={area}>
-            {collapsible ? (
-              <div className="area-group__title area-group__title--searchable">
-                <button
-                  className="area-group__toggle"
-                  type="button"
-                  aria-expanded={isOpen}
-                  aria-controls={bodyId}
-                  onClick={() => setOpenGroups((current) => ({ ...current, [area]: !isOpen }))}
-                >
-                  <span>{area.toUpperCase()}</span>
-                  <small>
-                    {group.length} registro{group.length === 1 ? "" : "s"}
-                  </small>
-                  <ChevronDown className="area-group__chevron" size={18} />
-                </button>
-                {searchable && (
-                  <div className="area-group__search">
-                    <Search size={16} />
-                    <input
-                      aria-label={`Buscar contratos de ${area}`}
-                      placeholder={searchPlaceholder}
-                      value={groupSearch[area] ?? ""}
-                      onChange={(event) => {
-                        const value = event.target.value;
-                        setGroupSearch((current) => ({ ...current, [area]: value }));
-                        if (!isOpen) setOpenGroups((current) => ({ ...current, [area]: true }));
-                      }}
-                    />
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="area-group__title">
-                <span>{area.toUpperCase()}</span>
-                <small>
-                  {group.length} registro{group.length === 1 ? "" : "s"}
-                </small>
-              </div>
-            )}
-            {isOpen && (
-              <div id={bodyId} className="area-group__body">
-                <DataTable columns={columns} rows={filteredGroup} empty={query ? "No hay contratos con ese nombre" : empty} />
-              </div>
-            )}
-          </section>
-        );
-      })}
-    </div>
-  );
-}
 
 function htmlValue(value: unknown) {
   return formatValue(value)
@@ -716,6 +211,21 @@ async function downloadApiFile(path: string, fallbackFilename: string) {
 }
 
 export function App() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const path = location.pathname;
+  let tps: "tps1" | "tps2" | null = null;
+  if (path.startsWith("/recursos_humanos")) tps = "tps1";
+  if (path.startsWith("/logistica_empresarial")) tps = "tps2";
+
+  const allowedModules = tps === "tps1"
+    ? ["dashboard", "contratacion", "contratos", "asistencia", "reportes", "documentacion"]
+    : tps === "tps2"
+    ? ["dashboard", "proyectos", "logistica", "obras", "reportes", "documentacion"]
+    : [];
+  
+  const visibleModules = tps ? modules.filter((m) => allowedModules.includes(m.id)) : [];
+
   const [authenticated, setAuthenticated] = useState(() => Boolean(localStorage.getItem("maaq_demo_token")));
   const [loginVisible, setLoginVisible] = useState(false);
   const [usuario, setUsuario] = useState<Row | null>(() => {
@@ -726,6 +236,10 @@ export function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [active, setActive] = useState<ModuleId>("dashboard");
   const [docActiveModule, setDocActiveModule] = useState<ModuleId>("contratacion");
+  const [docTab, setDocTab] = useState<"guia" | "auditoria">("guia");
+  const [altasAreaFilter, setAltasAreaFilter] = useState<string>("Todos");
+  const [altasSearch, setAltasSearch] = useState<string>("");
+  const [auditActionFilter, setAuditActionFilter] = useState<string>("Todos");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -744,6 +258,7 @@ export function App() {
   const [resultadosBusqueda, setResultadosBusqueda] = useState<Row[]>([]);
   const [documentoActual, setDocumentoActual] = useState<DocumentoGenerado | null>(null);
   const [reporteForm, setReporteForm] = useState(emptyReporte);
+  const [reporteCategoria, setReporteCategoria] = useState("rrhh");
   const [reportePersonalizado, setReportePersonalizado] = useState<Row[]>([]);
 
   const [contratacionForm, setContratacionForm] = useState(emptyContratacion);
@@ -775,6 +290,22 @@ export function App() {
   // Modals visibility
   const [sstModalVisible, setSstModalVisible] = useState(false);
   const [validarProveedorModalVisible, setValidarProveedorModalVisible] = useState(false);
+  
+  const [showContratacionModal, setShowContratacionModal] = useState(false);
+  const [showRenovacionModal, setShowRenovacionModal] = useState(false);
+  const [showBoletaModal, setShowBoletaModal] = useState(false);
+  const [showAsistenciaModal, setShowAsistenciaModal] = useState(false);
+  const [showDestajoModal, setShowDestajoModal] = useState(false);
+  const [showProyectoModal, setShowProyectoModal] = useState(false);
+  const [showAvanceModal, setShowAvanceModal] = useState(false);
+  const [showCambioModal, setShowCambioModal] = useState(false);
+  const [showLogisticaReqModal, setShowLogisticaReqModal] = useState(false);
+  const [showLogisticaRecepcionModal, setShowLogisticaRecepcionModal] = useState(false);
+  const [showObraFisicaModal, setShowObraFisicaModal] = useState(false);
+
+  // Obras Fisicas
+  const [obrasFisicasList, setObrasFisicasList] = useState<Row[]>([]);
+  const [obraFisicaForm, setObraFisicaForm] = useState(emptyObraFisica);
 
   // Form states
   const [proyectoForm, setProyectoForm] = useState({
@@ -995,12 +526,20 @@ export function App() {
           { label: "Registros", value: formatValue(reportePersonalizado.length), tone: "rose" },
           { label: "Areas", value: formatValue(reporteResumen.areas.length), tone: "teal" },
           { label: "Rojo", value: formatValue(reporteResumen.semaforo.rojo), tone: "red" },
-          { label: "Amarillo", value: formatValue(reporteResumen.semaforo.amber ?? 0), tone: "amber" },
+          { label: "Amarillo", value: formatValue(reporteResumen.semaforo.amarillo ?? 0), tone: "amber" },
           { label: "Verde", value: formatValue(reporteResumen.semaforo.verde), tone: "green" },
           { label: "Activos", value: formatValue(reporteResumen.estados.activo ?? 0), tone: "blue" }
         ];
   const analisisEstadistico = useMemo(() => {
-    const contratosActivos = rrhhContratos.filter((row) => String(row.Estado ?? "").toLowerCase() !== "liquidado");
+    let baseContratos = rrhhContratos;
+    if (reporteForm.area) {
+      baseContratos = rrhhContratos.filter(row => {
+        const area = String(row.Area ?? "").toLowerCase().trim();
+        return area === reporteForm.area.toLowerCase().trim();
+      });
+    }
+
+    const contratosActivos = baseContratos.filter((row) => String(row.Estado ?? "").toLowerCase() !== "liquidado");
     const contratosPorArea = groupRowsByArea(contratosActivos).map(([area, rows], index) => ({
       label: area,
       value: rows.length,
@@ -1013,7 +552,7 @@ export function App() {
     const bajasMesMap = new Map<string, number>();
     const semaforoMap = new Map<string, number>();
 
-    rrhhContratos.forEach((row) => {
+    baseContratos.forEach((row) => {
       const fechaBaja = String(row.FechaLiquidacion ?? "");
       const mesBaja = fechaBaja.slice(0, 7);
       if (/^\d{4}-\d{2}$/.test(mesBaja)) {
@@ -1073,7 +612,7 @@ export function App() {
       totalAreas: contratosPorArea.length,
       personalActivo: new Set(contratosActivos.map((row) => row.IDempleado)).size
     };
-  }, [rrhhContratos]);
+  }, [rrhhContratos, reporteForm.area]);
 
   async function refreshAll() {
     if (!authenticated) return;
@@ -1096,7 +635,8 @@ export function App() {
         logisticaKardexData,
         sstData,
         proveedoresScoreData,
-        sociosData
+        sociosData,
+        obrasFisicasData
       ] = await Promise.all([
         api<Catalogs>("/catalogos"),
         api<RrhhDashboardData>("/rrhh/dashboard"),
@@ -1113,7 +653,8 @@ export function App() {
         api<Row[]>("/logistica/kardex"),
         api<Row[]>("/rrhh/sst"),
         api<Row[]>("/socios/score"),
-        api<Row[]>("/socios")
+        api<Row[]>("/socios"),
+        api<Row[]>("/obras")
       ]);
       setCatalogs(catalogData);
       setRrhhDashboard(dashboardData);
@@ -1131,6 +672,7 @@ export function App() {
       setSstList(sstData);
       setProveedoresScoreList(proveedoresScoreData);
       setProveedoresList(sociosData);
+      setObrasFisicasList(obrasFisicasData);
       setApiError(null);
     } catch (error) {
       setApiError(error instanceof Error ? error.message : "No se pudo conectar con la API");
@@ -1214,6 +756,7 @@ export function App() {
     setLoginVisible(false);
     setUsuario(null);
     setActive("dashboard");
+    navigate("/");
     window.scrollTo(0, 0);
   }
 
@@ -1289,6 +832,7 @@ export function App() {
         })
       });
       setContratacionForm({ ...emptyContratacion, id_tipo_documento: contratacionForm.id_tipo_documento });
+      setShowContratacionModal(false);
     });
   }
 
@@ -1304,6 +848,7 @@ export function App() {
         body: JSON.stringify({ fecha_fin: renovacionForm.fecha_fin })
       });
       setRenovacionForm({ id_contrato: "", fecha_fin: addDays(60) });
+      setShowRenovacionModal(false);
     });
   }
 
@@ -1393,6 +938,31 @@ export function App() {
     URL.revokeObjectURL(url);
   }
 
+  async function saveObraFisica(event: FormEvent) {
+    event.preventDefault();
+    await submit("obra-fisica", async () => {
+      await api("/obras", {
+        method: "POST",
+        body: JSON.stringify({
+          IDproyecto: asNumber(obraFisicaForm.id_proyecto),
+          Ubicacion: obraFisicaForm.ubicacion,
+          FechaMovilizacion: obraFisicaForm.fecha_movilizacion,
+          FechaEntregaEstimada: obraFisicaForm.fecha_entrega_estimada,
+          JefeProyecto: obraFisicaForm.jefe_proyecto,
+          ResidenteObra: obraFisicaForm.residente_obra,
+          SupervisorObra: obraFisicaForm.supervisor_obra,
+          MaestroObra: obraFisicaForm.maestro_obra,
+          AvanceFisico: Number(obraFisicaForm.avance_fisico),
+          ValorizacionActual: Number(obraFisicaForm.valorizacion_actual),
+          EstadoInventario: obraFisicaForm.estado_inventario,
+          EstadoOperativo: obraFisicaForm.estado_operativo
+        })
+      });
+      setObraFisicaForm(emptyObraFisica);
+      setShowObraFisicaModal(false);
+    });
+  }
+
   async function saveProyecto(event: FormEvent) {
     event.preventDefault();
     await submit("proyecto", async () => {
@@ -1421,6 +991,7 @@ export function App() {
         fecha_actualizacion: today(),
         id_tipo_estado: "1"
       });
+      setShowProyectoModal(false);
     });
   }
 
@@ -1447,6 +1018,7 @@ export function App() {
         observacion: ""
       });
       await cargarProyecto(id);
+      setShowAvanceModal(false);
     });
   }
 
@@ -1469,6 +1041,7 @@ export function App() {
         monto_adicional: "0.00"
       });
       await cargarProyecto(id);
+      setShowCambioModal(false);
     });
   }
 
@@ -1507,13 +1080,13 @@ export function App() {
         cantidad: "",
         unidad_medida: "GLB"
       });
+      setShowLogisticaReqModal(false);
     });
   }
 
-  async function aprobarLogisticaReqStock(idReq: number, estado: "aprobado_erp" | "rechazado") {
-    const actionText = estado === "aprobado_erp" ? "aprobar stock para" : "rechazar";
-    const confirmar = window.confirm(`¿Confirma ${actionText} el requerimiento #${idReq}?`);
-    if (!confirmar) return;
+  async function aprobarLogisticaReqStock(idReq: number, estado: "aprobado" | "rechazado") {
+    const actionText = estado === "aprobado" ? "aprobar stock para" : "rechazar";
+    if (!window.confirm(`¿Seguro que deseas ${actionText} este requerimiento (ID ${idReq})?`)) return;
     await submit("logistica-req-validar", async () => {
       await api(`/logistica/requerimientos/${idReq}/validar`, {
         method: "POST",
@@ -1548,6 +1121,7 @@ export function App() {
          fecha_recepcion: today(),
          observacion: ""
        });
+       setShowLogisticaRecepcionModal(false);
     });
   }
 
@@ -1609,6 +1183,7 @@ export function App() {
     await abrirDocumento(
       `/rrhh/contratos/${boletaForm.id_contrato}/documentos/boleta?fecha_cese=${encodeURIComponent(boletaForm.fecha_cese)}&motivo=${encodeURIComponent(boletaForm.motivo)}`
     );
+    setShowBoletaModal(false);
   }
 
   async function saveAsistencia(event: FormEvent) {
@@ -1632,6 +1207,7 @@ export function App() {
         })
       });
       setAsistenciaForm(emptyAsistencia);
+      setShowAsistenciaModal(false);
     });
   }
 
@@ -1656,6 +1232,7 @@ export function App() {
         })
       });
       setDestajoForm(emptyDestajo);
+      setShowDestajoModal(false);
     });
   }
 
@@ -1873,15 +1450,113 @@ export function App() {
     );
   }
 
+  if (authenticated && !tps) {
+    return (
+      <main style={{ 
+        minHeight: '100vh', 
+        display: 'flex', 
+        flexDirection: 'column',
+        alignItems: 'center', 
+        justifyContent: 'center', 
+        background: 'var(--bg)',
+        color: 'var(--ink)',
+        padding: '2rem'
+      }}>
+        <div style={{ textAlign: 'center', marginBottom: '4rem' }}>
+          <div className="brand" style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', marginBottom: '2rem' }}>
+            <img src="/logo.jpg" alt="MAAQ Logo" style={{ height: '48px', width: 'auto', borderRadius: '8px' }} />
+            <div className="brand__text" style={{ textAlign: 'left' }}>
+              <strong>Constructora MAAQ S.A.C.</strong>
+              <small>Plataforma de Gestión Integrada</small>
+            </div>
+          </div>
+          <h1 style={{ fontSize: '2.5rem', fontWeight: 700, letterSpacing: '-0.02em', marginBottom: '1rem' }}>Seleccione su entorno de trabajo</h1>
+          <p style={{ color: 'var(--muted)', fontSize: '1.1rem', maxWidth: '600px', margin: '0 auto' }}>
+            Elija el sistema al que desea ingresar de acuerdo a su rol y funciones dentro de la empresa.
+          </p>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '2rem', width: '100%', maxWidth: '900px' }}>
+          
+          <button 
+            className="surface" 
+            onClick={() => navigate("/recursos_humanos")}
+            style={{ 
+              display: 'flex', 
+              flexDirection: 'column', 
+              alignItems: 'center', 
+              padding: '3rem 2rem', 
+              textAlign: 'center',
+              border: '1px solid var(--border)',
+              borderRadius: '16px',
+              cursor: 'pointer',
+              transition: 'all 0.2s ease',
+              boxShadow: '0 4px 6px rgba(0,0,0,0.05)',
+              background: 'linear-gradient(180deg, var(--surface) 0%, rgba(24, 27, 23, 0.02) 100%)'
+            }}
+            onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-5px)'; e.currentTarget.style.boxShadow = '0 12px 24px rgba(0,0,0,0.1)'; e.currentTarget.style.borderColor = 'var(--accent)'; }}
+            onMouseLeave={(e) => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.boxShadow = '0 4px 6px rgba(0,0,0,0.05)'; e.currentTarget.style.borderColor = 'var(--border)'; }}
+          >
+            <div style={{ width: '64px', height: '64px', borderRadius: '50%', background: 'rgba(190, 18, 60, 0.1)', color: '#be123c', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '1.5rem' }}>
+              <Users size={32} />
+            </div>
+            <h2 style={{ fontSize: '1.5rem', marginBottom: '0.5rem', color: 'var(--ink)' }}>Recursos Humanos</h2>
+            <p style={{ color: 'var(--muted)', fontSize: '0.95rem', lineHeight: 1.5, margin: 0 }}>
+              Administración de personal, control de contratos, asistencia, destajo y planillas.
+            </p>
+          </button>
+
+          <button 
+            className="surface" 
+            onClick={() => navigate("/logistica_empresarial")}
+            style={{ 
+              display: 'flex', 
+              flexDirection: 'column', 
+              alignItems: 'center', 
+              padding: '3rem 2rem', 
+              textAlign: 'center',
+              border: '1px solid var(--border)',
+              borderRadius: '16px',
+              cursor: 'pointer',
+              transition: 'all 0.2s ease',
+              boxShadow: '0 4px 6px rgba(0,0,0,0.05)',
+              background: 'linear-gradient(180deg, var(--surface) 0%, rgba(24, 27, 23, 0.02) 100%)'
+            }}
+            onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-5px)'; e.currentTarget.style.boxShadow = '0 12px 24px rgba(0,0,0,0.1)'; e.currentTarget.style.borderColor = '#0ea5e9'; }}
+            onMouseLeave={(e) => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.boxShadow = '0 4px 6px rgba(0,0,0,0.05)'; e.currentTarget.style.borderColor = 'var(--border)'; }}
+          >
+            <div style={{ width: '64px', height: '64px', borderRadius: '50%', background: 'rgba(14, 165, 233, 0.1)', color: '#0ea5e9', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '1.5rem' }}>
+              <Building2 size={32} />
+            </div>
+            <h2 style={{ fontSize: '1.5rem', marginBottom: '0.5rem', color: 'var(--ink)' }}>Logística y Obras</h2>
+            <p style={{ color: 'var(--muted)', fontSize: '0.95rem', lineHeight: 1.5, margin: 0 }}>
+              Gestión de proyectos, ejecución física de obras, requerimientos y control de materiales.
+            </p>
+          </button>
+
+        </div>
+
+        <button 
+          className="ghost" 
+          onClick={logout} 
+          style={{ marginTop: '4rem', color: 'var(--muted)', display: 'flex', gap: '8px', alignItems: 'center' }}
+        >
+          <LogOut size={16} />
+          Cerrar sesión segura
+        </button>
+      </main>
+    );
+  }
+
   return (
     <div className={sidebarOpen ? "app" : "app app--sidebar-collapsed"}>
       <aside className={sidebarOpen ? "sidebar" : "sidebar sidebar--collapsed"}>
         <div className="brand" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <span className="brand__mark">MQ</span>
+            <img src="/logo.jpg" alt="MAAQ Logo" style={{ height: '36px', width: 'auto', borderRadius: '6px' }} />
             <div className="brand__text">
-              <strong>TPS MAAQ</strong>
-              <small>Gestion RRHH</small>
+              <strong>MAAQ</strong>
+              <small>{tps === "tps1" ? "Gestión RRHH" : tps === "tps2" ? "Logística y Obras" : "Gestión"}</small>
             </div>
           </div>
           <button onClick={() => setSidebarOpen(!sidebarOpen)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#fff', display: 'flex', padding: '4px' }}>
@@ -1890,14 +1565,22 @@ export function App() {
         </div>
 
         <nav className="nav">
-          {modules.map((item) => (
+          {visibleModules.map((item) => (
             <button
               key={item.id}
               className={active === item.id ? "nav__item nav__item--active" : "nav__item"}
               onClick={() => setActive(item.id)}
               title={item.label}
             >
-              {item.icon}
+              {item.iconName === 'LayoutDashboard' && <LayoutDashboard size={18} />}
+              {item.iconName === 'UserRoundPlus' && <UserRoundPlus size={18} />}
+              {item.iconName === 'CalendarClock' && <CalendarClock size={18} />}
+              {item.iconName === 'ClipboardCheck' && <ClipboardCheck size={18} />}
+              {item.iconName === 'Building2' && <Building2 size={18} />}
+              {item.iconName === 'BriefcaseBusiness' && <BriefcaseBusiness size={18} />}
+              {item.iconName === 'FileText' && <FileText size={18} />}
+              {item.iconName === 'HardHat' && <HardHat size={18} />}
+              {item.iconName === 'BookOpen' && <BookOpen size={18} />}
               <span>{item.label}</span>
             </button>
           ))}
@@ -1952,1254 +1635,184 @@ export function App() {
             {apiError && <div className="alert">{apiError}</div>}
             {notice && <div className="notice">{notice}</div>}
 
-            {active === "dashboard" && (
-              <section className="section-grid">
-                <section className="company-hero">
-                  <div className="company-hero__copy">
-                    <p className="eyebrow">Constructora MAAQ S.A.C.</p>
-                    <h2>Dashboard principal de personal, contratos y planilla</h2>
-                    <p>
-                      El flujo RRHH se divide en contratacion e incorporacion, control del ciclo de vida de contratos,
-                      y asistencia con destajo por obra.
-                    </p>
-                  </div>
-                  <div className="fact-grid">
-                    {companyFacts.map((fact) => (
-                      <article className="fact" key={fact.label}>
-                        <span>{fact.label}</span>
-                        <strong>{fact.value}</strong>
-                      </article>
-                    ))}
-                  </div>
-                </section>
-
-                <div className="kpi-grid">
-                  {Object.entries(rrhhDashboard?.kpis ?? {}).map(([key, value]) => (
-                    <article className="kpi" key={key}>
-                      <span>{key.replace(/_/g, " ")}</span>
-                      <strong>{formatValue(value)}</strong>
-                    </article>
-                  ))}
-                </div>
-
-                <section className="surface workflow-surface">
-                  <div className="surface-head">
-                    <h2>Flujo de trabajo RRHH</h2>
-                    <button className="ghost" onClick={() => setActive("reportes")}>
-                      <FileText size={16} />
-                      Reportes globales
-                    </button>
-                  </div>
-                  <div className="workflow-map">
-                    <div className="workflow-row workflow-row--center">
-                      <span className="workflow-pill workflow-pill--admin">Login admin</span>
-                      <span className="workflow-pill workflow-pill--dash">Dashboard principal</span>
-                    </div>
-                    <div className="workflow-grid">
-                      <article className="workflow-card workflow-card--hire">
-                        <button type="button" onClick={() => setActive("contratacion")}>M1 Contratacion</button>
-                        <span>Nuevo empleado</span>
-                        <span>Validacion automatica</span>
-                        <span>Empleado guardado + contrato</span>
-                        <button type="button" className="workflow-report" onClick={() => setActive("contratacion")}>Reporte de altas</button>
-                      </article>
-                      <article className="workflow-card workflow-card--contract">
-                        <button type="button" onClick={() => setActive("contratos")}>M2 Control de contratos</button>
-                        <span>Lista semaforo</span>
-                        <span>Renovar o liquidar</span>
-                        <span>Calculo de liquidacion</span>
-                        <button type="button" className="workflow-report" onClick={() => setActive("contratos")}>Vigencia y bajas</button>
-                      </article>
-                      <article className="workflow-card workflow-card--attendance">
-                        <button type="button" onClick={() => setActive("asistencia")}>M3 Asistencia y destajo</button>
-                        <span>Registrar asistencia</span>
-                        <span>Ingresar destajo</span>
-                        <span>Generar planilla</span>
-                        <button type="button" className="workflow-report" onClick={() => setActive("asistencia")}>Boletas + costo MO</button>
-                      </article>
-                    </div>
-                  </div>
-                </section>
-
-                <div className="split">
-                  <section className="surface">
-                    <h2>Semaforo de contratos</h2>
-                    <DataTable
-                      columns={[
-                        { key: "Semaforo", label: "Semaforo", render: (row) => <SemaforoBadge value={row.Semaforo} /> },
-                        { key: "total", label: "Total" }
-                      ]}
-                      rows={rrhhDashboard?.semaforo ?? []}
-                      empty="No hay contratos registrados"
-                    />
-                  </section>
-                  <section className="surface">
-                    <h2>Ultimos contratos</h2>
-                    <GroupedDataTable
-                      columns={[
-                        { key: "CodigoContrato", label: "Contrato" },
-                        { key: "Empleado", label: "Empleado" },
-                        { key: "Obra", label: "Obra" },
-                        { key: "Semaforo", label: "Estado", render: (row) => <SemaforoBadge value={row.Semaforo} /> }
-                      ]}
-                      rows={rrhhDashboard?.ultimos_contratos ?? []}
-                      empty="No hay contratos registrados"
-                    />
-                  </section>
-                </div>
-              </section>
-            )}
+            {active === "dashboard" && <DashboardModule rrhhDashboard={rrhhDashboard} proyectosList={proyectosList} obrasFisicasList={obrasFisicasList} />}
 
             {active === "contratacion" && (
-              <section className="section-grid">
-                <form className="surface form-grid" onSubmit={saveContratacion}>
-                  <div className="form-title">
-                    <h2>Nuevo empleado + contrato</h2>
-                  </div>
-                  <CatalogField label="Documento" value={contratacionForm.id_tipo_documento} onChange={(v) => updateContratacion("id_tipo_documento", v)} items={catalogs["tipo-documento"]} />
-                  <Field label="DNI / documento">
-                    <input value={contratacionForm.numero_documento} onChange={(e) => updateContratacion("numero_documento", e.target.value)} required maxLength={15} />
-                  </Field>
-                  <Field label="Nombres">
-                    <input value={contratacionForm.nombres} onChange={(e) => updateContratacion("nombres", e.target.value)} required maxLength={50} />
-                  </Field>
-                  <Field label="Apellido paterno">
-                    <input value={contratacionForm.apellido_paterno} onChange={(e) => updateContratacion("apellido_paterno", e.target.value)} required maxLength={50} />
-                  </Field>
-                  <Field label="Apellido materno">
-                    <input value={contratacionForm.apellido_materno} onChange={(e) => updateContratacion("apellido_materno", e.target.value)} required maxLength={50} />
-                  </Field>
-                  <Field label="Email">
-                    <input value={contratacionForm.email} onChange={(e) => updateContratacion("email", e.target.value)} type="email" required maxLength={100} />
-                  </Field>
-                  <Field label="Celular">
-                    <input value={contratacionForm.celular} onChange={(e) => updateContratacion("celular", e.target.value)} required maxLength={20} />
-                  </Field>
-                  <CatalogField label="Tipo empleado" value={contratacionForm.id_tipo_empleado} onChange={(v) => updateContratacion("id_tipo_empleado", v)} items={catalogs["tipo-empleado"]} required={false} />
-                  <Field label="Area">
-                    <select value={contratacionForm.area} onChange={(e) => updateContratacion("area", e.target.value)} required>
-                      <option value="">Seleccionar area</option>
-                      {AREA_OPTIONS.map((area) => (
-                        <option key={area} value={area}>
-                          {area}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                  <Field label="Obra">
-                    <select value={obraSeleccionadaKey} onChange={(e) => selectObraContratacion(e.target.value)} required>
-                      <option value="">Seleccionar obra</option>
-                      {obras.map((obra) => (
-                        <option key={obraOptionKey(obra)} value={obraOptionKey(obra)}>
-                          {obra.label}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                  <Field label="Cargo">
-                    <input value={contratacionForm.cargo} onChange={(e) => updateContratacion("cargo", e.target.value)} required maxLength={80} />
-                  </Field>
-                  <Field label="Inicio">
-                    <input value={contratacionForm.fecha_inicio} onChange={(e) => updateContratacion("fecha_inicio", e.target.value)} type="date" required />
-                  </Field>
-                  <Field label="Fin contrato">
-                    <input value={contratacionForm.fecha_fin} onChange={(e) => updateContratacion("fecha_fin", e.target.value)} type="date" required />
-                  </Field>
-                  <Field label="Sueldo mensual simulado">
-                    <input value={formatMoney(salarioMensualArea(contratacionForm.area))} readOnly />
-                  </Field>
-                  <Field label="Jornal diario">
-                    <input value={contratacionForm.salario_diario} type="number" min="0" step="0.01" readOnly required />
-                  </Field>
-                  <div className="form-actions">
-                    <button className="primary" disabled={saving === "contratacion"}>
-                      <Save size={17} />
-                      Guardar empleado
-                    </button>
-                  </div>
-                </form>
-                <section className="surface">
-                  <h2>Reporte de altas</h2>
-                  <GroupedDataTable
-                    columns={[
-                      { key: "IDcontrato", label: "ID" },
-                      { key: "CodigoContrato", label: "Contrato" },
-                      { key: "Empleado", label: "Empleado" },
-                      { key: "NumeroDocumento", label: "Documento" },
-                      { key: "Obra", label: "Obra" },
-                      { key: "FechaFin", label: "Fin" },
-                      { key: "Semaforo", label: "Semaforo", render: (row) => <SemaforoBadge value={row.Semaforo} /> },
-                      {
-                        key: "documentos",
-                        label: "Documentos",
-                        render: (row) => (
-                          <div className="row-actions">
-                            <button className="ghost ghost--compact" type="button" onClick={() => abrirDocumento(`/rrhh/contratos/${row.IDcontrato}/documentos/contrato`)}>
-                              Contrato
-                            </button>
-                            <button className="ghost ghost--compact" type="button" onClick={() => abrirDocumento(`/rrhh/contratos/${row.IDcontrato}/documentos/certificado`)}>
-                              Certificado
-                            </button>
-                          </div>
-                        )
-                      }
-                    ]}
-                    rows={rrhhAltas}
-                    empty="Todavia no hay altas de personal"
-                    collapsible
-                    defaultOpen={false}
-                    scrollRows
-                    searchable
-                    searchPlaceholder="Buscar por nombre"
-                  />
-                </section>
-              </section>
+              <ContratacionModule
+                showContratacionModal={showContratacionModal}
+                setShowContratacionModal={setShowContratacionModal}
+                contratacionForm={contratacionForm}
+                updateContratacion={updateContratacion}
+                saveContratacion={saveContratacion}
+                catalogs={catalogs}
+                AREA_OPTIONS={AREA_OPTIONS}
+                obraSeleccionadaKey={obraSeleccionadaKey}
+                selectObraContratacion={selectObraContratacion}
+                obras={obras}
+                obraOptionKey={obraOptionKey}
+                salarioMensualArea={salarioMensualArea}
+                saving={saving}
+                rrhhAltas={rrhhAltas}
+                abrirDocumento={abrirDocumento}
+              />
             )}
 
             {active === "contratos" && (
-              <section className="section-grid">
-                <section className="surface contratos-view-switch">
-                  <div className="surface-head">
-                    <div>
-                      <h2>Control de contratos</h2>
-                      <p className="form-help">Alterna entre el control de vigencia y la edicion de fichas del personal.</p>
-                    </div>
-                    <div className="inline-actions">
-                      <button className={contratosVista === "contratos" ? "primary" : "ghost"} type="button" onClick={() => setContratosVista("contratos")}>
-                        <CalendarClock size={16} />
-                        Contratos
-                      </button>
-                      <button className={contratosVista === "fichas" ? "primary" : "ghost"} type="button" onClick={() => setContratosVista("fichas")}>
-                        <Save size={16} />
-                        Editar ficha
-                      </button>
-                    </div>
-                  </div>
-                </section>
-
-                {contratosVista === "fichas" ? (
-                  <>
-                    <div className="split">
-                      <form className="surface form-grid" onSubmit={buscarEmpleado}>
-                        <div className="form-title">
-                          <div>
-                            <h2>Buscar empleado</h2>
-                            <p className="form-help">Busca por DNI o nombre para cargar la ficha editable.</p>
-                          </div>
-                        </div>
-                        <Field label="DNI o nombre" wide>
-                          <input value={busqueda} onChange={(e) => setBusqueda(e.target.value)} required maxLength={80} />
-                        </Field>
-                        <div className="form-actions">
-                          <button className="primary" disabled={saving === "busqueda"}>
-                            <Search size={17} />
-                            Buscar
-                          </button>
-                        </div>
-                      </form>
-
-                      <form className="surface form-grid" onSubmit={saveEditEmpleado}>
-                        <div className="form-title">
-                          <div>
-                            <h2>Editar ficha</h2>
-                            <p className="form-help">Los cambios quedan auditados en el historial del sistema.</p>
-                          </div>
-                        </div>
-                        <Field label="Empleado ID">
-                          <input value={editEmpleadoForm.id_empleado} readOnly />
-                        </Field>
-                        <Field label="Documento">
-                          <input value={editEmpleadoForm.numero_documento} readOnly />
-                        </Field>
-                        <Field label="Nombres">
-                          <input value={editEmpleadoForm.nombres} onChange={(e) => setEditEmpleadoForm({ ...editEmpleadoForm, nombres: e.target.value })} required maxLength={50} />
-                        </Field>
-                        <Field label="Apellido paterno">
-                          <input value={editEmpleadoForm.apellido_paterno} onChange={(e) => setEditEmpleadoForm({ ...editEmpleadoForm, apellido_paterno: e.target.value })} required maxLength={50} />
-                        </Field>
-                        <Field label="Apellido materno">
-                          <input value={editEmpleadoForm.apellido_materno} onChange={(e) => setEditEmpleadoForm({ ...editEmpleadoForm, apellido_materno: e.target.value })} required maxLength={50} />
-                        </Field>
-                        <Field label="Email">
-                          <input value={editEmpleadoForm.email} onChange={(e) => setEditEmpleadoForm({ ...editEmpleadoForm, email: e.target.value })} type="email" required maxLength={100} />
-                        </Field>
-                        <Field label="Celular">
-                          <input value={editEmpleadoForm.celular} onChange={(e) => setEditEmpleadoForm({ ...editEmpleadoForm, celular: e.target.value })} required maxLength={20} />
-                        </Field>
-                        <Field label="Area">
-                          <select value={editEmpleadoForm.area} onChange={(e) => setEditEmpleadoForm({ ...editEmpleadoForm, area: e.target.value })} required>
-                            <option value="">Seleccionar area</option>
-                            {AREA_OPTIONS.map((area) => (
-                              <option key={area} value={area}>
-                                {area}
-                              </option>
-                            ))}
-                          </select>
-                        </Field>
-                        <div className="form-actions">
-                          <button className="primary" disabled={saving === "editar-empleado" || !editEmpleadoForm.id_empleado}>
-                            <Save size={17} />
-                            Guardar ficha
-                          </button>
-                        </div>
-                      </form>
-                    </div>
-
-                    <section className="surface">
-                      <h2>Resultados de busqueda</h2>
-                      <GroupedDataTable
-                        columns={[
-                          { key: "IDempleado", label: "ID" },
-                          { key: "NumeroDocumento", label: "Documento" },
-                          { key: "Nombres", label: "Nombres" },
-                          { key: "ApellidoPaterno", label: "Paterno" },
-                          { key: "Obra", label: "Obra" },
-                          { key: "EstadoContrato", label: "Contrato" },
-                          { key: "accion", label: "Accion", render: (row) => <button className="ghost ghost--compact" onClick={() => cargarEdicion(row)}>Editar</button> }
-                        ]}
-                        rows={resultadosBusqueda}
-                        empty="Busca un empleado para ver resultados"
-                        collapsible={resultadosBusqueda.length > 20}
-                        defaultOpen
-                        scrollRows={resultadosBusqueda.length > 20}
-                        searchable={resultadosBusqueda.length > 20}
-                        searchPlaceholder="Buscar por nombre"
-                      />
-                    </section>
-                  </>
-                ) : (
-                  <>
-                <div className="split split--three">
-                  <form className="surface form-grid" onSubmit={saveRenovacion}>
-                    <div className="form-title">
-                      <h2>Renovar contrato</h2>
-                    </div>
-                    <Field label="Contrato" wide>
-                      <select value={renovacionForm.id_contrato} onChange={(e) => setRenovacionForm({ ...renovacionForm, id_contrato: e.target.value })} required>
-                        <option value="">Seleccionar</option>
-                        {contratoOptions.map((item) => (
-                          <option key={String(item.IDcontrato)} value={String(item.IDcontrato)}>
-                            {formatValue(item.CodigoContrato)} - {formatValue(item.Empleado)}
-                          </option>
-                        ))}
-                      </select>
-                    </Field>
-                    <Field label="Nueva fecha fin">
-                      <input value={renovacionForm.fecha_fin} onChange={(e) => setRenovacionForm({ ...renovacionForm, fecha_fin: e.target.value })} type="date" required />
-                    </Field>
-                    <div className="form-actions">
-                      <button className="primary" disabled={saving === "renovacion"}>
-                        <CalendarClock size={17} />
-                        Renovar
-                      </button>
-                    </div>
-                  </form>
-                  <form className="surface form-grid" onSubmit={saveBoleta}>
-                    <div className="form-title">
-                      <h2>Boleta de cese</h2>
-                    </div>
-                    <Field label="Contrato" wide>
-                      <select value={boletaForm.id_contrato} onChange={(e) => setBoletaForm({ ...boletaForm, id_contrato: e.target.value })} required>
-                        <option value="">Seleccionar</option>
-                        {rrhhContratos.map((item) => (
-                          <option key={String(item.IDcontrato)} value={String(item.IDcontrato)}>
-                            {formatValue(item.CodigoContrato)} - {formatValue(item.Empleado)}
-                          </option>
-                        ))}
-                      </select>
-                    </Field>
-                    <Field label="Fecha cese">
-                      <input value={boletaForm.fecha_cese} onChange={(e) => setBoletaForm({ ...boletaForm, fecha_cese: e.target.value })} type="date" required />
-                    </Field>
-                    <Field label="Motivo">
-                      <select value={boletaForm.motivo} onChange={(e) => setBoletaForm({ ...boletaForm, motivo: e.target.value })}>
-                        <option value="renuncia">Renuncia</option>
-                        <option value="despido">Despido</option>
-                      </select>
-                    </Field>
-                    <div className="form-actions">
-                      <button className="primary" disabled={saving === "documento"}>
-                        <FileText size={17} />
-                        Generar boleta
-                      </button>
-                    </div>
-                  </form>
-                  <section className="surface action-panel">
-                    <h2>Alertas activas</h2>
-                    <div className="action-grid">
-                      <article>
-                        <AlertTriangle size={18} />
-                        <span>Por vencer</span>
-                        <strong>{formatValue(rrhhDashboard?.kpis?.contratos_por_vencer)}</strong>
-                      </article>
-                      <article>
-                        <AlertTriangle size={18} />
-                        <span>Vencidos</span>
-                        <strong>{formatValue(rrhhDashboard?.kpis?.contratos_vencidos)}</strong>
-                      </article>
-                      <article>
-                        <Users size={18} />
-                        <span>Personal activo</span>
-                        <strong>{formatValue(rrhhDashboard?.kpis?.personal_activo)}</strong>
-                      </article>
-                    </div>
-                  </section>
-                </div>
-                <section className="surface">
-                  <h2>Lista de contratos</h2>
-                  <GroupedDataTable
-                    columns={[
-                      { key: "Semaforo", label: "Semaforo", render: (row) => <SemaforoBadge value={row.Semaforo} /> },
-                      { key: "CodigoContrato", label: "Contrato" },
-                      { key: "Empleado", label: "Empleado" },
-                      { key: "Obra", label: "Obra" },
-                      { key: "Cargo", label: "Cargo" },
-                      { key: "DiasRestantes", label: "Dias" },
-                      { key: "Estado", label: "Estado" },
-                      {
-                        key: "acciones",
-                        label: "Acciones",
-                        render: (row) => (
-                          <div className="row-actions">
-                            <button className="ghost ghost--compact action-button action-button--green" type="button" onClick={() => abrirDocumento(`/rrhh/contratos/${row.IDcontrato}/documentos/contrato`)}>
-                              Contrato
-                            </button>
-                            <button className="ghost ghost--compact action-button action-button--green" type="button" onClick={() => abrirDocumento(`/rrhh/contratos/${row.IDcontrato}/documentos/certificado`)}>
-                              Certificado
-                            </button>
-                            <button
-                              className="ghost ghost--compact action-button action-button--yellow"
-                              type="button"
-                              onClick={() =>
-                                abrirDocumento(
-                                  `/rrhh/contratos/${row.IDcontrato}/documentos/boleta?fecha_cese=${encodeURIComponent(String(row.FechaLiquidacion ?? boletaForm.fecha_cese))}&motivo=${encodeURIComponent(boletaForm.motivo)}`
-                                )
-                              }
-                            >
-                              Boleta
-                            </button>
-                            <button className="ghost ghost--compact action-button action-button--red" type="button" onClick={() => liquidarContrato(row.IDcontrato)} disabled={String(row.Estado) === "liquidado"}>
-                              Liquidar
-                            </button>
-                          </div>
-                        )
-                      }
-                    ]}
-                    rows={rrhhContratos}
-                    empty="No hay contratos registrados"
-                    collapsible
-                    defaultOpen={false}
-                    scrollRows
-                    searchable
-                    searchPlaceholder="Buscar por nombre"
-                  />
-                </section>
-                <section className="surface">
-                  <h2>Reporte de vigencia y bajas</h2>
-                  <GroupedDataTable
-                    columns={[
-                      { key: "CodigoContrato", label: "Contrato" },
-                      { key: "Empleado", label: "Empleado" },
-                      { key: "FechaFin", label: "Fin" },
-                      { key: "DiasRestantes", label: "Dias" },
-                      { key: "Semaforo", label: "Semaforo", render: (row) => <SemaforoBadge value={row.Semaforo} /> },
-                      { key: "TotalLiquidacion", label: "Liquidacion" }
-                    ]}
-                    rows={rrhhReportes.contratos_por_vencer}
-                    empty="No hay contratos por vencer en los proximos 30 dias"
-                    collapsible
-                    defaultOpen={false}
-                    scrollRows
-                    searchable
-                    searchPlaceholder="Buscar por nombre"
-                  />
-                </section>
-                  </>
-                )}
-              </section>
+              <ContratosModule
+                contratosVista={contratosVista}
+                setContratosVista={setContratosVista}
+                busqueda={busqueda}
+                setBusqueda={setBusqueda}
+                buscarEmpleado={buscarEmpleado}
+                saving={saving}
+                editEmpleadoForm={editEmpleadoForm}
+                setEditEmpleadoForm={setEditEmpleadoForm}
+                AREA_OPTIONS={AREA_OPTIONS}
+                saveEditEmpleado={saveEditEmpleado}
+                resultadosBusqueda={resultadosBusqueda}
+                cargarEdicion={cargarEdicion}
+                rrhhDashboard={rrhhDashboard}
+                showRenovacionModal={showRenovacionModal}
+                setShowRenovacionModal={setShowRenovacionModal}
+                renovacionForm={renovacionForm}
+                setRenovacionForm={setRenovacionForm}
+                contratoOptions={contratoOptions}
+                saveRenovacion={saveRenovacion}
+                showBoletaModal={showBoletaModal}
+                setShowBoletaModal={setShowBoletaModal}
+                boletaForm={boletaForm}
+                setBoletaForm={setBoletaForm}
+                rrhhContratos={rrhhContratos}
+                saveBoleta={saveBoleta}
+                abrirDocumento={abrirDocumento}
+                liquidarContrato={liquidarContrato}
+                rrhhReportes={rrhhReportes}
+              />
             )}
 
             {active === "asistencia" && (
-              <section className="section-grid">
-                <div className="split attendance-split">
-                  <form className="surface form-grid work-form" onSubmit={saveAsistencia}>
-                    <div className="form-title">
-                      <div>
-                        <h2>Registrar asistencia</h2>
-                        <p className="form-help">Busca el contrato y el sistema completa empleado y obra.</p>
-                      </div>
-                    </div>
-                    <ContractSearchField id="asistencia-contrato" label="Contrato" value={asistenciaForm.id_contrato} contratos={contratoOptions} onChange={(idContrato) => selectContrato(idContrato, "asistencia")} />
-                    <Field label="Empleado" className="field--readonly">
-                      <input value={String(asistenciaContrato?.Empleado ?? "")} placeholder="Se completa con el contrato" readOnly />
-                    </Field>
-                    <Field label="Obra" className="field--readonly">
-                      <input value={asistenciaForm.obra} placeholder="Se completa con el contrato" readOnly />
-                    </Field>
-                    <Field label="Fecha">
-                      <input value={asistenciaForm.fecha} onChange={(e) => updateAsistencia("fecha", e.target.value)} type="date" required />
-                    </Field>
-                    <div className="field field--wide">
-                      <span>Estado</span>
-                      <div className="status-choice" role="group" aria-label="Estado de asistencia">
-                        {asistenciaEstados.map((item) => (
-                          <button
-                            key={item.value}
-                            type="button"
-                            className={asistenciaForm.estado === item.value ? "active" : ""}
-                            onClick={() => updateAsistencia("estado", item.value)}
-                          >
-                            {item.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <Field label="Horas">
-                      <input value={asistenciaForm.horas} onChange={(e) => updateAsistencia("horas", e.target.value)} type="number" min="0" max="24" step="0.01" required />
-                    </Field>
-                    <Field label="Extras">
-                      <input value={asistenciaForm.extras} onChange={(e) => updateAsistencia("extras", e.target.value)} type="number" min="0" step="0.01" />
-                    </Field>
-                    <Field label="Observacion" wide>
-                      <textarea value={asistenciaForm.observacion} onChange={(e) => updateAsistencia("observacion", e.target.value)} maxLength={250} />
-                    </Field>
-                    <div className="form-actions">
-                      <button className="primary" disabled={saving === "asistencia"}>
-                        <Save size={17} />
-                        Registrar
-                      </button>
-                    </div>
-                  </form>
-
-                  <form className="surface form-grid work-form" onSubmit={saveDestajo}>
-                    <div className="form-title">
-                      <div>
-                        <h2>Ingresar destajo</h2>
-                        <p className="form-help">Contrato buscable, datos de empleado y obra bloqueados.</p>
-                      </div>
-                    </div>
-                    <ContractSearchField id="destajo-contrato" label="Contrato" value={destajoForm.id_contrato} contratos={contratoOptions} onChange={(idContrato) => selectContrato(idContrato, "destajo")} />
-                    <Field label="Empleado" className="field--readonly">
-                      <input value={String(destajoContrato?.Empleado ?? "")} placeholder="Se completa con el contrato" readOnly />
-                    </Field>
-                    <Field label="Obra" className="field--readonly">
-                      <input value={destajoForm.obra} placeholder="Se completa con el contrato" readOnly />
-                    </Field>
-                    <Field label="Fecha">
-                      <input value={destajoForm.fecha} onChange={(e) => updateDestajo("fecha", e.target.value)} type="date" required />
-                    </Field>
-                    <Field label="Partida">
-                      <input value={destajoForm.partida} onChange={(e) => updateDestajo("partida", e.target.value)} required maxLength={120} />
-                    </Field>
-                    <Field label="Metrado">
-                      <input value={destajoForm.metrado} onChange={(e) => updateDestajo("metrado", e.target.value)} type="number" min="0" step="0.01" required />
-                    </Field>
-                    <Field label="Tarifa">
-                      <input value={destajoForm.tarifa} onChange={(e) => updateDestajo("tarifa", e.target.value)} type="number" min="0" step="0.01" required />
-                    </Field>
-                    <Field label="Observacion" wide>
-                      <textarea value={destajoForm.observacion} onChange={(e) => updateDestajo("observacion", e.target.value)} maxLength={250} />
-                    </Field>
-                    <div className="form-actions">
-                      <button className="primary" disabled={saving === "destajo"}>
-                        <WalletCards size={17} />
-                        Guardar destajo
-                      </button>
-                    </div>
-                  </form>
-                </div>
-
-                <section className="surface">
-                  <div className="surface-head">
-                    <h2>Planilla generada</h2>
-                    <button className="ghost" onClick={() => downloadExcel("planilla-maaq.xls", rrhhPlanilla)}>
-                      <Download size={16} />
-                      Exportar Excel
-                    </button>
-                  </div>
-                  <GroupedDataTable
-                    columns={[
-                      { key: "Fecha", label: "Fecha" },
-                      { key: "Empleado", label: "Empleado" },
-                      { key: "Obra", label: "Obra" },
-                      { key: "HorasLaboradas", label: "Horas" },
-                      { key: "Jornal", label: "Jornal" },
-                      { key: "Extras", label: "Extras" },
-                      { key: "TotalDestajo", label: "Destajo" },
-                      { key: "TotalPlanilla", label: "Total" }
-                    ]}
-                    rows={rrhhPlanilla}
-                    empty="Registra asistencia o destajo para generar planilla"
-                  />
-                </section>
-              </section>
+              <AsistenciaModule
+                showAsistenciaModal={showAsistenciaModal}
+                setShowAsistenciaModal={setShowAsistenciaModal}
+                asistenciaForm={asistenciaForm}
+                contratoOptions={contratoOptions}
+                selectContrato={selectContrato}
+                asistenciaContrato={asistenciaContrato}
+                updateAsistencia={updateAsistencia}
+                asistenciaEstados={asistenciaEstados}
+                saveAsistencia={saveAsistencia}
+                saving={saving}
+                showDestajoModal={showDestajoModal}
+                setShowDestajoModal={setShowDestajoModal}
+                destajoForm={destajoForm}
+                destajoContrato={destajoContrato}
+                updateDestajo={updateDestajo}
+                saveDestajo={saveDestajo}
+                downloadExcel={downloadExcel}
+                rrhhPlanilla={rrhhPlanilla}
+              />
             )}
 
             {active === "proyectos" && (
-              <section className="section-grid">
-                {!proyectoSeleccionado ? (
-                  <div className="split">
-                    <form className="surface form-grid" onSubmit={saveProyecto}>
-                      <div className="form-title">
-                        <h2>Nuevo Proyecto</h2>
-                      </div>
-                      <Field label="Nombre del Proyecto">
-                        <input value={proyectoForm.nombre} onChange={(e) => setProyectoForm({ ...proyectoForm, nombre: e.target.value })} required maxLength={100} />
-                      </Field>
-                      <CatalogField label="Sector" value={proyectoForm.id_sector} onChange={(v) => setProyectoForm({ ...proyectoForm, id_sector: v })} items={catalogs["tipo-sector"]} />
-                      <CatalogField label="Tipo de Edificación" value={proyectoForm.id_tipo_edificacion} onChange={(v) => setProyectoForm({ ...proyectoForm, id_tipo_edificacion: v })} items={catalogs["tipo-edificacion"]} />
-                      <Field label="Objetivo" wide>
-                        <textarea value={proyectoForm.objetivo} onChange={(e) => setProyectoForm({ ...proyectoForm, objetivo: e.target.value })} required maxLength={250} />
-                      </Field>
-                      <Field label="Presupuesto Inicial (S/)">
-                        <input value={proyectoForm.presupuesto} onChange={(e) => setProyectoForm({ ...proyectoForm, presupuesto: e.target.value })} type="number" min="0" step="0.01" required />
-                      </Field>
-                      <Field label="Jefe de Proyecto">
-                        <input value={proyectoForm.jefe_proyecto} onChange={(e) => setProyectoForm({ ...proyectoForm, jefe_proyecto: e.target.value })} required maxLength={80} />
-                      </Field>
-                      <Field label="Descripción Historial" wide>
-                        <input value={proyectoForm.historial_descripcion} onChange={(e) => setProyectoForm({ ...proyectoForm, historial_descripcion: e.target.value })} required maxLength={200} />
-                      </Field>
-                      <Field label="Fecha de Actualización">
-                        <input value={proyectoForm.fecha_actualizacion} onChange={(e) => setProyectoForm({ ...proyectoForm, fecha_actualizacion: e.target.value })} type="date" required />
-                      </Field>
-                      <CatalogField label="Estado" value={proyectoForm.id_tipo_estado} onChange={(v) => setProyectoForm({ ...proyectoForm, id_tipo_estado: v })} items={catalogs["tipo-estado"]} />
-                      
-                      <div className="form-actions">
-                        <button className="primary" disabled={saving === "proyecto"}>
-                          <Save size={17} />
-                          Guardar Proyecto
-                        </button>
-                      </div>
-                    </form>
-
-                    <section className="surface">
-                      <h2>Lista de Proyectos</h2>
-                      <DataTable
-                        columns={[
-                          { key: "IDproyecto", label: "ID" },
-                          { key: "NombreProyecto", label: "Nombre" },
-                          { key: "Sector", label: "Sector" },
-                          { key: "Presupuesto", label: "Presupuesto", render: (row) => formatMoney(Number(row.Presupuesto)) },
-                          { key: "JefeProyecto", label: "Jefe" },
-                          { key: "Estado", label: "Estado" },
-                          {
-                            key: "acciones",
-                            label: "Acciones",
-                            render: (row) => (
-                              <button className="ghost ghost--compact" onClick={() => cargarProyecto(Number(row.IDproyecto))}>
-                                Ver Detalle
-                              </button>
-                            )
-                          }
-                        ]}
-                        rows={proyectosList}
-                        empty="No hay proyectos registrados"
-                      />
-                    </section>
-                  </div>
-                ) : (
-                  <div className="section-grid">
-                    <div className="surface">
-                      <div className="surface-head">
-                        <div>
-                          <p className="eyebrow">Detalle del Proyecto #{proyectoSeleccionado.IDproyecto}</p>
-                          <h2>{proyectoSeleccionado.NombreProyecto ?? proyectoSeleccionado.Nombre}</h2>
-                        </div>
-                        <button className="ghost" onClick={() => setProyectoSeleccionado(null)}>
-                          Volver a la lista
-                        </button>
-                      </div>
-                      
-                      {proyectoValorizacion && (
-                        <div className="kpi-grid" style={{ marginBottom: '20px' }}>
-                          <article className="kpi" style={{ borderLeftColor: 'var(--teal)' }}>
-                            <span>Presupuesto Base</span>
-                            <strong>{formatMoney(Number(proyectoValorizacion.presupuesto_base))}</strong>
-                          </article>
-                          <article className="kpi" style={{ borderLeftColor: 'var(--amber)' }}>
-                            <span>Presupuesto Adicional</span>
-                            <strong>{formatMoney(Number(proyectoValorizacion.presupuesto_adicional))}</strong>
-                          </article>
-                          <article className="kpi" style={{ borderLeftColor: 'var(--teal)' }}>
-                            <span>Presupuesto Total</span>
-                            <strong>{formatMoney(Number(proyectoValorizacion.presupuesto_total))}</strong>
-                          </article>
-                          <article className="kpi" style={{ borderLeftColor: 'var(--rose)' }}>
-                            <span>Valorización (Avance {proyectoValorizacion.ultimo_avance_pct}%)</span>
-                            <strong>{formatMoney(Number(proyectoValorizacion.valorizacion))}</strong>
-                          </article>
-                        </div>
-                      )}
-                      
-                      <div className="split">
-                        <div>
-                          <p><strong>Jefe de Proyecto:</strong> {proyectoSeleccionado.JefeProyecto}</p>
-                          <p><strong>Sector:</strong> {proyectoSeleccionado.Sector}</p>
-                        </div>
-                        <div>
-                          <p><strong>Edificación:</strong> {proyectoSeleccionado.TipoEdificacion}</p>
-                          <p><strong>Objetivo:</strong> {proyectoSeleccionado.Objetivo}</p>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="split">
-                      <div className="section-grid">
-                        <form className="surface form-grid" onSubmit={saveProyectoAvance}>
-                          <div className="form-title">
-                            <h2>Registrar Avance (Metrados)</h2>
-                          </div>
-                          <Field label="Fecha">
-                            <input value={proyectoAvanceForm.fecha} onChange={(e) => setProyectoAvanceForm({ ...proyectoAvanceForm, fecha: e.target.value })} type="date" required />
-                          </Field>
-                          <Field label="Partida">
-                            <input value={proyectoAvanceForm.partida} onChange={(e) => setProyectoAvanceForm({ ...proyectoAvanceForm, partida: e.target.value })} required maxLength={120} />
-                          </Field>
-                          <Field label="Metrado">
-                            <input value={proyectoAvanceForm.metrado} onChange={(e) => setProyectoAvanceForm({ ...proyectoAvanceForm, metrado: e.target.value })} type="number" min="0" step="0.01" required />
-                          </Field>
-                          <Field label="Porcentaje Completado (%)">
-                            <input value={proyectoAvanceForm.porcentaje_completado} onChange={(e) => setProyectoAvanceForm({ ...proyectoAvanceForm, porcentaje_completado: e.target.value })} type="number" min="0" max="100" step="0.01" required />
-                          </Field>
-                          <Field label="Observación" wide>
-                            <textarea value={proyectoAvanceForm.observacion} onChange={(e) => setProyectoAvanceForm({ ...proyectoAvanceForm, observacion: e.target.value })} maxLength={250} />
-                          </Field>
-                          <div className="form-actions">
-                            <button className="primary" disabled={saving === "proyecto-avance"}>
-                              <Save size={17} />
-                              Registrar Avance
-                            </button>
-                          </div>
-                        </form>
-
-                        <section className="surface">
-                          <h2>Historial de Avances</h2>
-                          <DataTable
-                            columns={[
-                              { key: "Fecha", label: "Fecha" },
-                              { key: "Partida", label: "Partida" },
-                              { key: "Metrado", label: "Metrado" },
-                              { key: "PorcentajeCompletado", label: "Porcentaje", render: (row) => `${row.PorcentajeCompletado}%` },
-                              { key: "Observacion", label: "Observación" }
-                            ]}
-                            rows={proyectoAvances}
-                            empty="No hay avances registrados para este proyecto"
-                          />
-                        </section>
-                      </div>
-
-                      <div className="section-grid">
-                        <form className="surface form-grid" onSubmit={saveProyectoCambio}>
-                          <div className="form-title">
-                            <h2>Solicitar Adicional / RFI</h2>
-                          </div>
-                          <Field label="Tipo">
-                            <select value={proyectoCambioForm.tipo} onChange={(e) => setProyectoCambioForm({ ...proyectoCambioForm, tipo: e.target.value })} required>
-                              <option value="RFI">RFI (Consulta Técnica)</option>
-                              <option value="Adicional">Adicional de Obra</option>
-                            </select>
-                          </Field>
-                          <Field label="Monto Adicional (S/)">
-                            <input value={proyectoCambioForm.monto_adicional} onChange={(e) => setProyectoCambioForm({ ...proyectoCambioForm, monto_adicional: e.target.value })} type="number" min="0" step="0.01" required />
-                          </Field>
-                          <Field label="Descripción" wide>
-                            <textarea value={proyectoCambioForm.descripcion} onChange={(e) => setProyectoCambioForm({ ...proyectoCambioForm, descripcion: e.target.value })} required maxLength={250} />
-                          </Field>
-                          <div className="form-actions">
-                            <button className="primary" disabled={saving === "proyecto-cambio"}>
-                              <Save size={17} />
-                              Enviar Solicitud
-                            </button>
-                          </div>
-                        </form>
-
-                        <section className="surface">
-                          <h2>Control de Cambios y RFIs</h2>
-                          <DataTable
-                            columns={[
-                              { key: "Tipo", label: "Tipo" },
-                              { key: "Descripcion", label: "Descripción" },
-                              { key: "MontoAdicional", label: "Monto", render: (row) => formatMoney(Number(row.MontoAdicional)) },
-                              { key: "Estado", label: "Estado" },
-                              {
-                                key: "acciones",
-                                label: "Acciones",
-                                render: (row) => (
-                                  <div className="row-actions">
-                                    {String(row.Estado).toLowerCase() === "pendiente" && (
-                                      <>
-                                        <button className="ghost ghost--compact action-button action-button--green" onClick={() => aprobarProyectoCambio(Number(row.IDcambio), "aprobado")}>
-                                          Aprobar
-                                        </button>
-                                        <button className="ghost ghost--compact action-button action-button--red" onClick={() => aprobarProyectoCambio(Number(row.IDcambio), "rechazado")}>
-                                          Rechazar
-                                        </button>
-                                      </>
-                                    )}
-                                  </div>
-                                )
-                              }
-                            ]}
-                            rows={proyectoCambios}
-                            empty="No hay cambios o RFIs registrados"
-                          />
-                        </section>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </section>
+              <ProyectosModule
+                proyectoSeleccionado={proyectoSeleccionado}
+                setProyectoSeleccionado={setProyectoSeleccionado}
+                showProyectoModal={showProyectoModal}
+                setShowProyectoModal={setShowProyectoModal}
+                proyectoForm={proyectoForm}
+                setProyectoForm={setProyectoForm}
+                saveProyecto={saveProyecto}
+                saving={saving}
+                catalogs={catalogs}
+                proyectosList={proyectosList}
+                cargarProyecto={cargarProyecto}
+                proyectoValorizacion={proyectoValorizacion}
+                showAvanceModal={showAvanceModal}
+                setShowAvanceModal={setShowAvanceModal}
+                proyectoAvanceForm={proyectoAvanceForm}
+                setProyectoAvanceForm={setProyectoAvanceForm}
+                saveProyectoAvance={saveProyectoAvance}
+                proyectoAvances={proyectoAvances}
+                showCambioModal={showCambioModal}
+                setShowCambioModal={setShowCambioModal}
+                proyectoCambioForm={proyectoCambioForm}
+                setProyectoCambioForm={setProyectoCambioForm}
+                saveProyectoCambio={saveProyectoCambio}
+                proyectoCambios={proyectoCambios}
+                aprobarProyectoCambio={aprobarProyectoCambio}
+              />
             )}
 
             {active === "logistica" && (
-              <section className="section-grid">
-                <div className="split">
-                  <div className="section-grid">
-                    <form className="surface form-grid" onSubmit={saveLogisticaReq}>
-                      <div className="form-title">
-                        <h2>Solicitud de Materiales</h2>
-                      </div>
-                      <Field label="Proyecto">
-                        <select value={logisticaReqForm.id_proyecto} onChange={(e) => setLogisticaReqForm({ ...logisticaReqForm, id_proyecto: e.target.value })} required>
-                          <option value="">Seleccionar Proyecto</option>
-                          {proyectosList.map((p) => (
-                            <option key={String(p.IDproyecto)} value={String(p.IDproyecto)}>
-                              {p.NombreProyecto ?? p.Nombre}
-                            </option>
-                          ))}
-                        </select>
-                      </Field>
-                      <Field label="Partida">
-                        <input value={logisticaReqForm.partida} onChange={(e) => setLogisticaReqForm({ ...logisticaReqForm, partida: e.target.value })} required maxLength={120} />
-                      </Field>
-                      <Field label="Material / Insumo">
-                        <input value={logisticaReqForm.material} onChange={(e) => setLogisticaReqForm({ ...logisticaReqForm, material: e.target.value })} required maxLength={120} />
-                      </Field>
-                      <Field label="Cantidad Solicitada">
-                        <input value={logisticaReqForm.cantidad} onChange={(e) => setLogisticaReqForm({ ...logisticaReqForm, cantidad: e.target.value })} type="number" min="0" step="0.01" required />
-                      </Field>
-                      <Field label="Unidad de Medida">
-                        <select value={logisticaReqForm.unidad_medida} onChange={(e) => setLogisticaReqForm({ ...logisticaReqForm, unidad_medida: e.target.value })} required>
-                          <option value="GLB">Global (GLB)</option>
-                          <option value="UND">Unidad (UND)</option>
-                          <option value="M3">Metro Cúbico (M3)</option>
-                          <option value="KG">Kilogramo (KG)</option>
-                          <option value="BOL">Bolsa (BOL)</option>
-                          <option value="M">Metro (M)</option>
-                          <option value="PLG">Pulgada (PLG)</option>
-                        </select>
-                      </Field>
-                      <div className="form-actions">
-                        <button className="primary" disabled={saving === "logistica-req"}>
-                          <Save size={17} />
-                          Solicitar Material
-                        </button>
-                      </div>
-                    </form>
-
-                    <form className="surface form-grid" onSubmit={saveLogisticaRecepcion}>
-                      <div className="form-title">
-                        <h2>Recepción de Materiales (Obra)</h2>
-                      </div>
-                      <Field label="Requerimiento Aprobado" wide>
-                        <select value={logisticaRecepcionForm.id_requerimiento} onChange={(e) => setLogisticaRecepcionForm({ ...logisticaRecepcionForm, id_requerimiento: e.target.value })} required>
-                          <option value="">Seleccionar Requerimiento Aprobado</option>
-                          {logisticaReqs.filter(r => String(r.Estado).toLowerCase() === "aprobado_erp").map((r) => (
-                            <option key={String(r.IDrequerimiento)} value={String(r.IDrequerimiento)}>
-                              #{r.IDrequerimiento} - {r.Material} - {r.Cantidad} {r.UnidadMedida} ({r.NombreProyecto})
-                            </option>
-                          ))}
-                        </select>
-                      </Field>
-                      <Field label="Inspector responsable">
-                        <input value={logisticaRecepcionForm.inspector} onChange={(e) => setLogisticaRecepcionForm({ ...logisticaRecepcionForm, inspector: e.target.value })} required maxLength={80} />
-                      </Field>
-                      <Field label="Orden de Compra (OC)">
-                        <input value={logisticaRecepcionForm.orden_compra} onChange={(e) => setLogisticaRecepcionForm({ ...logisticaRecepcionForm, orden_compra: e.target.value })} required maxLength={30} />
-                      </Field>
-                      <Field label="Guía de Remisión">
-                        <input value={logisticaRecepcionForm.guia_remision} onChange={(e) => setLogisticaRecepcionForm({ ...logisticaRecepcionForm, guia_remision: e.target.value })} required maxLength={30} />
-                      </Field>
-                      <Field label="Cantidad Recibida">
-                        <input value={logisticaRecepcionForm.cantidad_recibida} onChange={(e) => setLogisticaRecepcionForm({ ...logisticaRecepcionForm, cantidad_recibida: e.target.value })} type="number" min="0" step="0.01" required />
-                      </Field>
-                      <Field label="Estado de Calidad">
-                        <select value={logisticaRecepcionForm.estado_calidad} onChange={(e) => setLogisticaRecepcionForm({ ...logisticaRecepcionForm, estado_calidad: e.target.value })} required>
-                          <option value="conforme">Conforme</option>
-                          <option value="no_conforme">No Conforme</option>
-                        </select>
-                      </Field>
-                      <Field label="Fecha de Recepción">
-                        <input value={logisticaRecepcionForm.fecha_recepcion} onChange={(e) => setLogisticaRecepcionForm({ ...logisticaRecepcionForm, fecha_recepcion: e.target.value })} type="date" required />
-                      </Field>
-                      <Field label="Observación" wide>
-                        <textarea value={logisticaRecepcionForm.observacion} onChange={(e) => setLogisticaRecepcionForm({ ...logisticaRecepcionForm, observacion: e.target.value })} maxLength={250} />
-                      </Field>
-                      <div className="form-actions">
-                        <button className="primary" disabled={saving === "logistica-recepcion"}>
-                          <Save size={17} />
-                          Registrar Recepción
-                        </button>
-                      </div>
-                    </form>
-                  </div>
-
-                  <div className="section-grid">
-                    <section className="surface">
-                      <h2>Bandeja de Requerimientos (Aprobación ERP)</h2>
-                      <DataTable
-                        columns={[
-                          { key: "IDrequerimiento", label: "ID" },
-                          { key: "NombreProyecto", label: "Proyecto" },
-                          { key: "Partida", label: "Partida" },
-                          { key: "Material", label: "Material" },
-                          { key: "Cantidad", label: "Cant.", render: (row) => `${row.Cantidad} ${row.UnidadMedida}` },
-                          { key: "Estado", label: "Estado" },
-                          {
-                            key: "acciones",
-                            label: "Acciones ERP",
-                            render: (row) => (
-                              <div className="row-actions">
-                                {String(row.Estado).toLowerCase() === "pendiente" && (
-                                  <>
-                                    <button className="ghost ghost--compact action-button action-button--green" onClick={() => aprobarLogisticaReqStock(Number(row.IDrequerimiento), "aprobado_erp")}>
-                                      Aprobar Stock
-                                    </button>
-                                    <button className="ghost ghost--compact action-button action-button--red" onClick={() => aprobarLogisticaReqStock(Number(row.IDrequerimiento), "rechazado")}>
-                                      Rechazar
-                                    </button>
-                                  </>
-                                )}
-                              </div>
-                            )
-                          }
-                        ]}
-                        rows={logisticaReqs}
-                        empty="No hay solicitudes de requerimientos"
-                      />
-                    </section>
-
-                    <section className="surface">
-                      <h2>Kardex de Entradas (Recepción en Obra)</h2>
-                      <div className="timeline" style={{ padding: '10px 0' }}>
-                        {!logisticaKardex.length ? (
-                          <div className="empty">No hay ingresos registrados en el Kardex</div>
-                        ) : (
-                          logisticaKardex.map((item) => (
-                            <div key={item.IDrecepcion} className="timeline-item" style={{ borderLeft: '3px solid var(--teal)', paddingLeft: '15px', marginBottom: '20px', position: 'relative' }}>
-                              <div className="timeline-date" style={{ fontWeight: 'bold', fontSize: '0.85rem', color: 'var(--muted)' }}>
-                                {item.FechaRecepcion}
-                              </div>
-                              <div className="timeline-title" style={{ fontWeight: 'bold', fontSize: '1rem', marginTop: '4px' }}>
-                                {item.Material} - {item.CantidadRecibida} {item.UnidadMedida}
-                              </div>
-                              <div className="timeline-details" style={{ fontSize: '0.9rem', color: 'var(--ink)', marginTop: '4px' }}>
-                                <p style={{ margin: '2px 0' }}><strong>Proyecto:</strong> {item.NombreProyecto} | <strong>Partida:</strong> {item.Partida}</p>
-                                <p style={{ margin: '2px 0' }}><strong>Inspector:</strong> {item.Inspector} | <strong>Estado Calidad:</strong> <span className={`semaforo semaforo--${item.EstadoCalidad === 'conforme' ? 'verde' : 'rojo'}`}>{item.EstadoCalidad}</span></p>
-                                <p style={{ margin: '2px 0' }}><strong>OC:</strong> {item.OrdenCompra} | <strong>Guía:</strong> {item.GuiaRemision}</p>
-                                {item.Observacion && <p style={{ margin: '4px 0', fontStyle: 'italic', background: '#f5f6f4', padding: '6px', borderRadius: '4px' }}>"{item.Observacion}"</p>}
-                              </div>
-                            </div>
-                          ))
-                        )}
-                      </div>
-                    </section>
-                  </div>
-                </div>
-              </section>
+              <LogisticaModule
+                showLogisticaReqModal={showLogisticaReqModal}
+                setShowLogisticaReqModal={setShowLogisticaReqModal}
+                logisticaReqForm={logisticaReqForm}
+                setLogisticaReqForm={setLogisticaReqForm}
+                saveLogisticaReq={saveLogisticaReq}
+                proyectosList={proyectosList}
+                saving={saving}
+                showLogisticaRecepcionModal={showLogisticaRecepcionModal}
+                setShowLogisticaRecepcionModal={setShowLogisticaRecepcionModal}
+                logisticaRecepcionForm={logisticaRecepcionForm}
+                setLogisticaRecepcionForm={setLogisticaRecepcionForm}
+                saveLogisticaRecepcion={saveLogisticaRecepcion}
+                logisticaReqs={logisticaReqs}
+                logisticaKardex={logisticaKardex}
+                aprobarLogisticaReqStock={aprobarLogisticaReqStock}
+              />
             )}
 
             {active === "reportes" && (
-              <section className="section-grid">
-                <form className="surface form-grid report-builder" onSubmit={generarReporte}>
-                  <div className="form-title">
-                    <div>
-                      <h2>Generador de reportes</h2>
-                      <p className="form-help">Filtra por tipo de reporte, area, fechas, estado o busqueda libre.</p>
-                    </div>
-                  </div>
-                  <Field label="Tipo de reporte">
-                    <select value={reporteForm.tipo} onChange={(e) => updateReporte("tipo", e.target.value)}>
-                      {reporteTipos.map((item) => (
-                        <option key={item.value} value={item.value}>
-                          {item.label}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                  <Field label="Area">
-                    <select value={reporteForm.area} onChange={(e) => updateReporte("area", e.target.value)}>
-                      <option value="">Todas</option>
-                      {AREA_OPTIONS.map((area) => (
-                        <option key={area} value={area}>
-                          {area}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                  <Field label="Estado">
-                    <select value={reporteForm.estado} onChange={(e) => updateReporte("estado", e.target.value)}>
-                      <option value="">Todos</option>
-                      <option value="activo">Activo</option>
-                      <option value="renovado">Renovado</option>
-                      <option value="liquidado">Liquidado</option>
-                    </select>
-                  </Field>
-                  {usaMesPago ? (
-                    <Field label="Mes de pago">
-                      <input value={reporteForm.mes_pago} onChange={(e) => updateReporte("mes_pago", e.target.value)} type="month" />
-                    </Field>
-                  ) : (
-                    <>
-                      <Field label="Desde">
-                        <input value={reporteForm.desde} onChange={(e) => updateReporte("desde", e.target.value)} type="date" />
-                      </Field>
-                      <Field label="Hasta">
-                        <input value={reporteForm.hasta} onChange={(e) => updateReporte("hasta", e.target.value)} type="date" />
-                      </Field>
-                    </>
-                  )}
-                  {!usaMesPago && (
-                    <Field label="Dias alerta">
-                      <input value={reporteForm.dias} onChange={(e) => updateReporte("dias", e.target.value)} type="number" min="1" max="365" />
-                    </Field>
-                  )}
-                  <Field label="Limite">
-                    <input value={reporteForm.limit} onChange={(e) => updateReporte("limit", e.target.value)} type="number" min="1" max="5000" />
-                  </Field>
-                  <Field label="Buscar" wide>
-                    <input value={reporteForm.q} onChange={(e) => updateReporte("q", e.target.value)} placeholder="Nombre, DNI, contrato, obra o cargo" maxLength={80} />
-                  </Field>
-                  <div className="form-actions report-builder__actions">
-                    <button className="primary" disabled={saving === "reporte-personalizado"}>
-                      <Search size={17} />
-                      Generar reporte
-                    </button>
-                    <button className="ghost" type="button" onClick={() => descargarReportePersonalizado("excel")} disabled={!reportePersonalizado.length || saving === "reporte-excel"}>
-                      <Download size={16} />
-                      Excel
-                    </button>
-                    <button className="ghost" type="button" onClick={() => descargarReportePersonalizado("pdf")} disabled={!reportePersonalizado.length || saving === "reporte-pdf"}>
-                      <FileText size={16} />
-                      PDF
-                    </button>
-                    <button className={analisisVisible ? "primary" : "ghost"} type="button" onClick={() => setAnalisisVisible((current) => !current)}>
-                      <LayoutDashboard size={16} />
-                      ANALISIS ESTADISTICO
-                    </button>
-                  </div>
-                </form>
-
-                {analisisVisible && (
-                  <section className="surface analytics-panel">
-                    <div className="surface-head">
-                      <div>
-                        <h2>Analisis estadistico</h2>
-                        <p className="form-help">Resumen visual de contratos activos, obras, alertas y costos mensuales estimados.</p>
-                      </div>
-                      <span className="report-count">{countLabel(analisisEstadistico.contratosActivos.length)}</span>
-                    </div>
-                    <div className="analytics-kpi-grid">
-                      <article>
-                        <span>Personal activo</span>
-                        <strong>{formatValue(analisisEstadistico.personalActivo)}</strong>
-                      </article>
-                      <article>
-                        <span>Areas con personal</span>
-                        <strong>{formatValue(analisisEstadistico.totalAreas)}</strong>
-                      </article>
-                      <article>
-                        <span>Obras activas</span>
-                        <strong>{formatValue(analisisEstadistico.totalObras)}</strong>
-                      </article>
-                      <article>
-                        <span>Costo mensual estimado</span>
-                        <strong>{formatMoney(analisisEstadistico.totalCostoMensual)}</strong>
-                      </article>
-                    </div>
-                    <div className="chart-grid">
-                      <ChartCard title="Contratos por area" detail="Grafico de barras para comparar la carga de personal por departamento.">
-                        <BarChart data={analisisEstadistico.contratosPorArea} />
-                      </ChartCard>
-                      <ChartCard title="Semaforo de contratos" detail="Grafico circular segun estado de vencimiento y alerta.">
-                        <PieChart data={analisisEstadistico.semaforoContratos} />
-                      </ChartCard>
-                      <ChartCard title="Altas por mes" detail="Grafico de lineas con la evolucion de ingresos de personal.">
-                        <LineChart data={analisisEstadistico.altasPorMes} />
-                      </ChartCard>
-                      <ChartCard title="Bajas por mes" detail="Grafico de lineas con contratos liquidados segun fecha de baja.">
-                        <LineChart data={analisisEstadistico.bajasPorMes} />
-                      </ChartCard>
-                      <ChartCard title="Contratos por obra" detail="Ranking de obras con mayor cantidad de trabajadores asignados.">
-                        <BarChart data={analisisEstadistico.contratosPorObra} />
-                      </ChartCard>
-                      <ChartCard title="Costo mensual por area" detail="Estimacion calculada desde el jornal diario registrado en cada contrato activo.">
-                        <BarChart data={analisisEstadistico.costoMensualPorArea} valueLabel="S/" />
-                      </ChartCard>
-                    </div>
-                  </section>
-                )}
-
-                <section className="surface report-surface">
-                  <div className="surface-head">
-                    <h2>Resultado del reporte</h2>
-                    <span className="report-count">{countLabel(reportePersonalizado.length)}</span>
-                  </div>
-                  {reportePersonalizado.length > 0 && (
-                    <div className="report-model">
-                      <div className="report-model__cover">
-                        <span>Modelo de reporte</span>
-                        <h3>{reporteTitulo}</h3>
-                        <p>Resumen ejecutivo, filtros aplicados y detalle operativo agrupado por area.</p>
-                      </div>
-                      <div className="report-kpi-grid">
-                        {reporteKpis.map((item) => (
-                          <article className={`report-kpi report-kpi--${item.tone}`} key={`${item.label}-${item.value}`}>
-                            <span>{item.label}</span>
-                            <strong>{item.value}</strong>
-                          </article>
-                        ))}
-                      </div>
-                      <div className="report-filter-strip">
-                        <span>Area: <strong>{reporteForm.area || "Todas"}</strong></span>
-                        <span>Estado: <strong>{reporteForm.estado || "Todos"}</strong></span>
-                        <span>Desde: <strong>{reporteForm.desde || "-"}</strong></span>
-                        <span>Hasta: <strong>{reporteForm.hasta || "-"}</strong></span>
-                        <span>Mes: <strong>{usaMesPago ? reporteForm.mes_pago : "-"}</strong></span>
-                        <span>Busqueda: <strong>{reporteForm.q || "-"}</strong></span>
-                      </div>
-                      <div className="report-area-summary">
-                        {reporteResumen.areas.slice(0, 8).map((area) => (
-                          <span key={area.area}>
-                            {area.area}
-                            <strong>{countLabel(area.registros)}</strong>
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                  <GroupedDataTable
-                    columns={reportePersonalizadoColumns}
-                    rows={reportePersonalizado}
-                    empty="Genera un reporte para ver resultados"
-                    collapsible={reportePersonalizado.length > 80}
-                    defaultOpen
-                    scrollRows={reportePersonalizado.length > 80}
-                    searchable={reportePersonalizado.length > 80}
-                    searchPlaceholder="Filtrar por nombre"
-                  />
-                </section>
-
-                <div className="report-sections">
-                  <section className="surface report-surface">
-                    <div className="surface-head">
-                      <h2>Personal activo por area</h2>
-                      <span className="report-count">{countLabel(rrhhReportes.personal_activo.length)}</span>
-                    </div>
-                    <GroupedDataTable
-                      columns={[
-                        { key: "Empleado", label: "Empleado" },
-                        { key: "NumeroDocumento", label: "Documento" },
-                        { key: "Obra", label: "Obra" },
-                        { key: "Cargo", label: "Cargo" },
-                        { key: "FechaFin", label: "Fin" }
-                      ]}
-                      rows={rrhhReportes.personal_activo}
-                      empty="No hay personal activo"
-                      collapsible
-                      defaultOpen={false}
-                      scrollRows
-                      searchable
-                      searchPlaceholder="Buscar por nombre"
-                    />
-                  </section>
-                  <section className="surface report-surface">
-                    <div className="surface-head">
-                      <h2>Planilla total por area</h2>
-                      <span className="report-count">{countLabel(rrhhReportes.planilla_total.length)}</span>
-                    </div>
-                    <GroupedDataTable
-                      columns={[
-                        { key: "Empleado", label: "Empleado" },
-                        { key: "Jornal", label: "Jornal" },
-                        { key: "Extras", label: "Extras" },
-                        { key: "TotalDestajo", label: "Destajo" },
-                        { key: "TotalPlanilla", label: "Total" }
-                      ]}
-                      rows={rrhhReportes.planilla_total}
-                      empty="No hay planilla acumulada"
-                    />
-                  </section>
-                </div>
-
-                <section className="surface">
-                  <h2>Historial auditado</h2>
-                  <DataTable
-                    columns={[
-                      { key: "IDaudit", label: "ID" },
-                      { key: "Modulo", label: "Modulo" },
-                      { key: "Accion", label: "Accion" },
-                      { key: "Entidad", label: "Entidad" },
-                      { key: "Descripcion", label: "Descripcion" },
-                      { key: "Fecha", label: "Fecha" }
-                    ]}
-                    rows={rrhhAuditoria}
-                    empty="No hay historial RRHH"
-                  />
-                </section>
-              </section>
+              <ReportesModule
+                generarReporte={generarReporte}
+                reporteCategoria={reporteCategoria}
+                setReporteCategoria={setReporteCategoria}
+                reporteTipos={reporteTipos}
+                updateReporte={updateReporte}
+                reporteForm={reporteForm}
+                AREA_OPTIONS={AREA_OPTIONS}
+                usaMesPago={usaMesPago}
+                saving={saving}
+                descargarReportePersonalizado={descargarReportePersonalizado}
+                reportePersonalizado={reportePersonalizado}
+                analisisVisible={analisisVisible}
+                setAnalisisVisible={setAnalisisVisible}
+                analisisEstadistico={analisisEstadistico}
+                countLabel={countLabel}
+                obrasFisicasList={obrasFisicasList}
+                proyectosList={proyectosList}
+                reporteTitulo={reporteTitulo}
+                reporteKpis={reporteKpis}
+                reporteResumen={reporteResumen}
+                reportePersonalizadoColumns={reportePersonalizadoColumns}
+                rrhhReportes={rrhhReportes}
+              />
             )}
-            {active === "documentacion" && (
-              <section className="section-grid">
-                <div className="surface" style={{ padding: "28px" }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "8px" }}>
-                    <BookOpen size={24} style={{ color: "var(--accent)" }} />
-                    <p className="eyebrow" style={{ margin: 0 }}>Guía de Procesos Integrados</p>
-                  </div>
-                  <h2 style={{ fontSize: "2rem", letterSpacing: "-0.02em", margin: "0 0 12px 0" }}>
-                    Flujo de Trabajo: {modules.find(m => m.id === docActiveModule)?.label}
-                  </h2>
-                  <p style={{ color: "var(--muted)", margin: "0 0 32px 0", fontSize: "1.05rem", maxWidth: "700px" }}>
-                    A continuación se presentan los pasos operativos documentados para el módulo de {modules.find(m => m.id === docActiveModule)?.label.toLowerCase()}. Cada paso describe el rol, las acciones requeridas y el resultado esperado dentro del sistema.
-                  </p>
 
-                  <div style={{ display: "grid", gap: "24px" }}>
-                    {moduleMenus[docActiveModule]?.map((item, index) => (
-                      <article key={item.label} className="surface" style={{
-                        display: "flex",
-                        alignItems: "flex-start",
-                        gap: "20px",
-                        padding: "24px",
-                        borderLeft: "4px solid var(--accent)",
-                        background: "rgba(24, 27, 23, 0.01)",
-                        boxShadow: "inset 0 0 0 1px rgba(24, 27, 23, 0.06)",
-                        borderRadius: "8px"
-                      }}>
-                        <div style={{
-                          display: "grid",
-                          placeItems: "center",
-                          width: "40px",
-                          height: "40px",
-                          borderRadius: "50%",
-                          background: "var(--accent)",
-                          color: "#fff",
-                          fontWeight: "bold",
-                          fontSize: "1.15rem",
-                          boxShadow: "0 4px 12px rgba(255, 63, 98, 0.25)",
-                          flexShrink: 0
-                        }}>
-                          {(index + 1).toString().padStart(2, "0")}
-                        </div>
-                        <div style={{ flex: 1 }}>
-                          <h3 style={{ margin: "0 0 6px 0", fontSize: "1.25rem", color: "var(--ink)", fontWeight: 600 }}>{item.label}</h3>
-                          <p style={{ margin: 0, color: "var(--muted)", fontSize: "0.975rem", lineHeight: 1.5 }}>{item.detail}</p>
-                        </div>
-                      </article>
-                    ))}
-                  </div>
-                </div>
-              </section>
+            {active === "obras" && (
+              <ObrasModule
+                obrasFisicasList={obrasFisicasList}
+                proyectosList={proyectosList}
+                obraFisicaForm={obraFisicaForm}
+                setObraFisicaForm={setObraFisicaForm}
+                showObraFisicaModal={showObraFisicaModal}
+                setShowObraFisicaModal={setShowObraFisicaModal}
+                saveObraFisica={saveObraFisica}
+                saving={saving}
+              />
+            )}
+            
+            {active === "documentacion" && (
+              <DocumentacionModule
+                docTab={docTab}
+                setDocTab={setDocTab}
+                modules={modules}
+                docActiveModule={docActiveModule}
+                moduleMenus={moduleMenus}
+                formatModuleName={formatModuleName}
+                rrhhAuditoria={rrhhAuditoria}
+              />
             )}
           </div>
         </div>

@@ -21,7 +21,7 @@ def crear_requerimiento(payload: RequerimientoCreate, db: Session = Depends(get_
 
 @router.post("/requerimientos/{id_req}/validar")
 def validar_requerimiento(id_req: int, payload: dict, db: Session = Depends(get_db)):
-    estado = payload.get("estado", "aprobado_erp")
+    estado = payload.get("estado", "aprobado")
     return ok(service.validate_requerimiento(db, id_req, estado))
 
 

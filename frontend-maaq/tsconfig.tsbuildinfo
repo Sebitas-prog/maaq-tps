@@ -1,1 +1,1 @@
-{"root":["./src/app.tsx","./src/api.ts","./src/main.tsx","./src/vite-env.d.ts"],"version":"5.9.3"}
+{"root":["./src/app.tsx","./src/main.tsx","./src/vite-env.d.ts","./src/core/domain/constants.ts","./src/core/domain/forms.ts","./src/core/domain/models.ts","./src/core/utils/formatters.ts","./src/infrastructure/http/api.ts","./src/presentation/components/charts.tsx","./src/presentation/components/tables.tsx","./src/presentation/components/ui.tsx"],"version":"5.9.3"}
